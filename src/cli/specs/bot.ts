@@ -8,13 +8,13 @@ const BOT_NOTES = ['A bot lives on the computer that runs the command, in ~/.orc
 export const BOT_COMMAND_SPECS: CommandSpec[] = [
   {
     path: ['bot', 'create'],
-    summary:
-      'Propose a new bot to your owner as a card in your chat; it is created only when they accept',
+    summary: 'Create a bot, or with --offer propose one to your owner as a card in your chat',
     usage:
-      'orca bot create --offer --name <name> --purpose <one sentence> [--template <id>] [--watches <text>] [--does <text>] [--reports <text>] [--worktree <selector>]... [--json]',
+      'orca bot create [--offer] --name <name> [--purpose <one sentence>] [--agent <agent>] [--template <id>] [--watches <text>] [--does <text>] [--reports <text>] [--worktree <selector>]... [--json]',
     allowedFlags: [
       ...GLOBAL_FLAGS,
       'name',
+      'agent',
       'offer',
       'purpose',
       'template',
@@ -26,7 +26,7 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
     repeatableFlags: ['worktree'],
     notes: [
       ...BOT_NOTES,
-      "Run it from a bot's chat when your owner asks for a new bot, or work fits no bot `orca bot list` shows. Nothing is created until they press Create bot (or Edit it first); a Not now comes back as a message.",
+      "Without --offer the bot is created at once, with --agent as its agent. With --offer, run from a bot's chat, nothing is created until your owner presses Create bot (or Edit it first); a Not now comes back as a message; --offer needs --purpose.",
       '--purpose becomes the first line of its SOUL.md, written before its first turn; it starts by reading and reporting only. --template takes a built-in template id (pr-review, release, support…; a wrong id lists them all) and fills --name, --purpose, --watches, --does and --reports when you leave them out.',
       "--worktree takes id:<id> or name:<workspace name>, as `orca worktree ps` shows them; the new bot's first turn takes each over. Repeat it for several."
     ]

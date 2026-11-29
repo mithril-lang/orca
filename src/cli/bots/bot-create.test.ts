@@ -67,28 +67,33 @@ describe('orca bot create --offer', () => {
     ])
   })
 
-  it('never creates a bot directly: without --offer it refuses and calls nothing', async () => {
-    const calls: string[] = []
-    vi.stubEnv(ORCA_AGENT_SESSION_ID_ENV, 'chat-1')
+  it('without --offer creates the bot directly, from outside a bot chat too', async () => {
+    const calls: { method: string; params: unknown }[] = []
     // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the handler reads only client.call.
     const client = {
-      call: vi.fn(async (method: string) => {
-        calls.push(method)
-        return { id: 'r', ok: true as const, result: {}, _meta: { runtimeId: 'rt' } }
+      call: vi.fn(async (method: string, params?: unknown) => {
+        calls.push({ method, params })
+        const result = { bot: { id: 'b1', name: 'Cutter' } }
+        return { id: 'r', ok: true as const, result, _meta: { runtimeId: 'rt' } }
       })
     } as unknown as RuntimeClient
-    await expect(
-      BOT_CREATE_HANDLERS['bot create']!({
-        flags: new Map([
-          ['name', 'Cutter'],
-          ['purpose', 'Track release']
-        ]),
-        client,
-        cwd: '/',
-        json: false
-      })
-    ).rejects.toThrow('A bot can’t create a bot. Propose one with --offer')
-    expect(calls).toEqual([])
+    vi.spyOn(console, 'log').mockImplementation(() => {})
+    await BOT_CREATE_HANDLERS['bot create']!({
+      flags: new Map([
+        ['name', 'Cutter'],
+        ['agent', 'codex'],
+        ['purpose', 'Track release']
+      ]),
+      client,
+      cwd: '/',
+      json: false
+    })
+    expect(calls).toEqual([
+      {
+        method: 'bots.create',
+        params: { name: 'Cutter', agent: 'codex', seed: { purpose: 'Track release' } }
+      }
+    ])
   })
 
   it('refuses a template Orca does not have', async () => {
