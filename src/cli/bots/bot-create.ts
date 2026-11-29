@@ -1,5 +1,5 @@
-// `orca bot create --offer`: shows the owner a card proposing a new bot, which creates nothing until
-// they press Create bot. Creating a bot is the owner's, in Orca.
+// `orca bot create`: creates a bot; with --offer it shows the owner a card instead, which creates
+// nothing until they press Create bot.
 import { readInjectedAgentSessionId } from '../../shared/agent-session/lifecycle/launch/agent-session-caller-env'
 import { BOT_TEMPLATES, botTemplate } from '../../shared/bots/bot-templates'
 import type { HandedWorkspace } from '../../shared/bots/bot-made-for-workspaces'
@@ -60,11 +60,8 @@ async function worktreesOf(client: RuntimeClient, selectors: string[]): Promise<
   return found
 }
 
-async function offer({ flags, client, json }: Parameters<CommandHandler>[0]): Promise<void> {
-  const callerSessionId = readInjectedAgentSessionId()
-  if (!callerSessionId) {
-    throw new RuntimeClientError('invalid_argument', "Run this from a bot's chat.")
-  }
+/** What `bot create` was told the bot is for, with the template filling what the flags leave out. */
+async function proposal({ flags, client }: Parameters<CommandHandler>[0]) {
   const templateId = getOptionalStringFlag(flags, 'template')
   const template = templateId === undefined ? null : botTemplate(templateId)
   if (templateId !== undefined && !template) {
@@ -73,44 +70,70 @@ async function offer({ flags, client, json }: Parameters<CommandHandler>[0]): Pr
       `--template is one of: ${BOT_TEMPLATES.map((entry) => entry.id).join(', ')}`
     )
   }
-  const purpose = getOptionalStringFlag(flags, 'purpose') ?? template?.line
+  const field = (name: 'purpose' | 'watches' | 'does' | 'reports') =>
+    getOptionalStringFlag(flags, name) ?? template?.[name === 'purpose' ? 'line' : name]
+  const purpose = field('purpose')
+  const watches = field('watches')
+  const does = field('does')
+  const reports = field('reports')
+  return {
+    name:
+      getOptionalStringFlag(flags, 'name') ??
+      template?.name ??
+      getRequiredStringFlag(flags, 'name'),
+    purpose,
+    fields: {
+      ...(watches ? { watches } : {}),
+      ...(does ? { does } : {}),
+      ...(reports ? { reports } : {}),
+      ...(template ? { templateId: template.id } : {})
+    },
+    worktrees: await worktreesOf(client, getRepeatedStringFlag(flags, 'worktree'))
+  }
+}
+
+async function offer(context: Parameters<CommandHandler>[0]): Promise<void> {
+  const callerSessionId = readInjectedAgentSessionId()
+  if (!callerSessionId) {
+    throw new RuntimeClientError('invalid_argument', "Run this from a bot's chat.")
+  }
+  const { name, purpose, fields, worktrees } = await proposal(context)
   if (!purpose) {
     throw new RuntimeClientError(
       'invalid_argument',
       '--offer needs --purpose: what the bot is for, in one sentence.'
     )
   }
-  const field = (name: 'watches' | 'does' | 'reports') =>
-    getOptionalStringFlag(flags, name) ?? template?.[name]
-  const worktrees = await worktreesOf(client, getRepeatedStringFlag(flags, 'worktree'))
-  const watches = field('watches')
-  const does = field('does')
-  const reports = field('reports')
-  const result = await callBots<{ offered: boolean; message: string }>(client, 'bots.createOffer', {
-    callerSessionId,
-    name:
-      getOptionalStringFlag(flags, 'name') ??
-      template?.name ??
-      getRequiredStringFlag(flags, 'name'),
-    purpose,
-    ...(watches ? { watches } : {}),
-    ...(does ? { does } : {}),
-    ...(reports ? { reports } : {}),
-    ...(template ? { templateId: template.id } : {}),
-    ...(worktrees.length ? { worktrees } : {})
-  })
-  printResult(result, json, (value) => value.message)
+  const result = await callBots<{ offered: boolean; message: string }>(
+    context.client,
+    'bots.createOffer',
+    {
+      callerSessionId,
+      name,
+      purpose,
+      ...fields,
+      ...(worktrees.length ? { worktrees } : {})
+    }
+  )
+  printResult(result, context.json, (value) => value.message)
+}
+
+async function create(context: Parameters<CommandHandler>[0]): Promise<void> {
+  const { name, purpose, fields, worktrees } = await proposal(context)
+  const agent = getOptionalStringFlag(context.flags, 'agent')
+  const result = await callBots<{ bot: { id: string; name: string } }>(
+    context.client,
+    'bots.create',
+    {
+      name,
+      ...(agent ? { agent } : {}),
+      ...(purpose ? { seed: { purpose, ...fields } } : {}),
+      ...(worktrees.length ? { handOff: worktrees } : {})
+    }
+  )
+  printResult(result, context.json, (value) => `Created ${value.bot.name} (${value.bot.id}).`)
 }
 
 export const BOT_CREATE_HANDLERS: Record<string, CommandHandler> = {
-  'bot create': async (context) => {
-    // Only the owner creates a bot, in Orca; from the CLI a bot can only propose one.
-    if (!context.flags.has('offer')) {
-      throw new RuntimeClientError(
-        'invalid_argument',
-        'A bot can’t create a bot. Propose one with --offer; your owner creates it from the card.'
-      )
-    }
-    await offer(context)
-  }
+  'bot create': (context) => (context.flags.has('offer') ? offer(context) : create(context))
 }

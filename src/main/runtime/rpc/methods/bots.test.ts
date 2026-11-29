@@ -193,14 +193,14 @@ describe('bots.create', () => {
     )
   })
 
-  it("refuses an agent's CLI: a bot proposes a bot and only its owner creates one", async () => {
+  it("creates a bot from an agent's CLI", async () => {
     const { bots, dispatcher } = createRuntime()
     expect(
-      await dispatcher.dispatch(request('bots.create', { name: 'Cutter' }), {
+      await dispatcher.dispatch(request('bots.create', { name: 'Cutter', takingOver: true }), {
         caller: LOCAL_CLI_RPC_CALLER
       })
-    ).toMatchObject({ ok: false })
-    expect(bots.create).not.toHaveBeenCalled()
+    ).toMatchObject({ ok: true, result: { bot: { id: 'cutter' } } })
+    expect(bots.create).toHaveBeenCalledExactlyOnceWith({ name: 'Cutter' })
   })
 
   it('returns the original bot when a second acceptance includes an unknown template', async () => {
