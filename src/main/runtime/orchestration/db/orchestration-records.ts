@@ -19,6 +19,7 @@ export type MessagePriority = 'normal' | 'high' | 'urgent'
 export type MessageDeliveryContract = 'legacy_direct' | 'current_delivery' | 'audit_only'
 
 export type TaskStatus = 'pending' | 'ready' | 'dispatched' | 'completed' | 'failed' | 'blocked'
+export type WorkerCapacityClass = 'normal' | 'build_test'
 
 export type DispatchStatus = 'pending' | 'dispatched' | 'completed' | 'failed' | 'circuit_broken'
 
@@ -276,6 +277,7 @@ export type TaskRow = {
   task_title: string | null
   display_name: string | null
   spec: string
+  capacity_class: WorkerCapacityClass
   status: TaskStatus
   deps: string
   result: string | null
@@ -287,6 +289,7 @@ export type DispatchContextRow = {
   id: string
   run_id: string
   task_id: string
+  capacity_class: WorkerCapacityClass
   contract_version: number
   launch_token_hash: string | null
   assignee_handle: string | null

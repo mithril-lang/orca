@@ -10,6 +10,10 @@ import { transitionLifecycleWithDb } from '../lifecycle-transition'
 import { taskNotFoundError } from '../../coordinator/dispatch/task-dispatch-refusal'
 import { claimTaskForStart } from '../tasks/task-start-claim'
 import { getFollowUpDispatch, takeFollowUpMail } from '../dispatch-context/worker-follow-up-lineage'
+import {
+  capacityClassFromStartOptions,
+  workerCapacityPolicyFromEnv
+} from '../../capacity/worker-capacity-policy'
 
 export function createStartingWorkerDispatch(
   this: OrchestrationDb,
@@ -59,6 +63,8 @@ export function createStartingWorkerDispatch(
 ): { dispatch: DispatchContextRow; worker: WorkerDispatchRow; task: TaskRow } {
   this.db.exec('BEGIN IMMEDIATE')
   try {
+    const capacityClass = capacityClassFromStartOptions(params.startOptions)
+    this.admitWorkerCapacity(workerCapacityPolicyFromEnv(), capacityClass)
     if (params.mutationReceipt) {
       const receipt = params.mutationReceipt
       const existing = this.getMutationReceipt(receipt.callerFingerprint, receipt.requestId)
@@ -104,6 +110,7 @@ export function createStartingWorkerDispatch(
               id: params.adoptTaskId,
               spec: params.taskSpec,
               taskTitle: params.taskTitle,
+              capacityClass,
               deps: params.taskDeps,
               parentId: params.taskParentId,
               createdByTerminalHandle: params.taskCreatedByTerminalHandle,
@@ -166,6 +173,7 @@ export function createStartingWorkerDispatch(
       id,
       runId: task.run_id,
       taskId: task.id,
+      capacityClass: task.capacity_class,
       contractVersion: CURRENT_CONTRACT_VERSION,
       launchTokenHash: params.launchTokenHash ?? null,
       depth: this.resolveChildDispatchDepth(params.creator, params.maxDepth),

@@ -17,6 +17,7 @@ import { assertTakesNewWork } from '../worker-terminal/worker-terminal-transfer'
 import { exposeUtcTimestamp } from '../utc-timestamp'
 import { retireRemotePlacement } from '../remote-owned/remote-placement-hold'
 import { DISPATCH_CONTEXT_COLUMN_LIST } from '../row-column-lists'
+import { workerCapacityPolicyFromEnv } from '../../capacity/worker-capacity-policy'
 
 export function createDispatchContext(
   this: OrchestrationDb,
@@ -47,6 +48,7 @@ export function createDispatchContext(
       task
     )
   }
+  this.admitWorkerCapacity(workerCapacityPolicyFromEnv(), task.capacity_class)
 
   assertTakesNewWork(this, params, taskId)
 
@@ -116,6 +118,7 @@ export function createDispatchContext(
     throw error
   }
 }
+
 
 export function getDispatchContext(
   this: OrchestrationDb,

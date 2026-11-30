@@ -65,6 +65,7 @@ export const ORCHESTRATION_WORKER_LAUNCH_HANDLER: Record<string, CommandHandler>
       task,
       ...(spec ? { spec } : {}),
       ...(taskTitle ? { taskTitle } : {}),
+      capacityClass: getOptionalStringFlag(flags, 'capacity-class'),
       ...(deps ? { deps } : {}),
       ...(parent ? { parent } : {}),
       // The host checks the item is the calling bot chat's own, open one, then records it.
