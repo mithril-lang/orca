@@ -7,7 +7,8 @@ import { CAPACITY_SET_LIMIT_FLAGS } from '../specs/capacity'
 type CapacityStatus = {
   policy: {
     id: string
-    enabled: boolean
+    mode: 'observe' | 'enforce' | 'off'
+    modeSource: 'env' | 'setting' | 'default'
     maxWorkers: number | null
     maxWorkersByLane: Record<string, number | null>
     maxBotTurns: number | null
@@ -41,6 +42,7 @@ type CapacityStatus = {
     position: number
     reason: { message: string }
   }[]
+  observed?: { at: number; kind: string; label: string; reason: { message: string } }[]
   killSwitch: { env: string; active: boolean }
 }
 
@@ -64,16 +66,16 @@ export const CAPACITY_HANDLERS: Record<string, CommandHandler> = {
         ...(buildTest !== undefined ? { build_test: buildTest } : {})
       }
     }
-    const enabled = getOptionalStringFlag(flags, 'enabled')
-    if (enabled !== undefined && enabled !== 'true' && enabled !== 'false') {
-      throw new RuntimeClientError('invalid_argument', '--enabled must be true or false')
+    const mode = getOptionalStringFlag(flags, 'mode')
+    if (mode !== undefined && mode !== 'observe' && mode !== 'enforce' && mode !== 'off') {
+      throw new RuntimeClientError('invalid_argument', '--mode must be observe, enforce or off')
     }
     const profile = getOptionalStringFlag(flags, 'profile')
     const vkePlan = getOptionalStringFlag(flags, 'vke-plan')
     const worktreeVolumePath = getOptionalStringFlag(flags, 'worktree-volume')
     const result = await client.call<CapacityStatus>('capacity.update', {
       ...(flags.get('reset') === true ? { reset: true } : {}),
-      ...(enabled !== undefined ? { enabled: enabled === 'true' } : {}),
+      ...(mode ? { mode } : {}),
       ...(profile ? { profile } : {}),
       ...(vkePlan ? { vkePlan } : {}),
       ...(worktreeVolumePath ? { worktreeVolumePath } : {}),
@@ -91,7 +93,7 @@ export function formatCapacityStatus(status: CapacityStatus): string {
     value === null ? 'off' : `${value}${suffix}`
   const workers = s.activeWorkers
   const lines = [
-    `Capacity admission: ${p.enabled ? 'on' : `OFF${status.killSwitch.active ? ` (setting or ${status.killSwitch.env})` : ''}`} — policy ${p.id}`,
+    `Capacity admission: mode ${p.mode}${p.modeSource === 'env' ? ` (${status.killSwitch.env})` : p.modeSource === 'default' ? ' (default)' : ''} — policy ${p.id}${p.mode === 'observe' ? '; nothing is queued or refused' : ''}`,
     `  workers          ${workers ? workers.normal + workers.build_test : 'unknown'} / ${limit(p.maxWorkers)}  (normal ${n(workers?.normal)} / ${limit(p.maxWorkersByLane.normal ?? null)}, build/test ${n(workers?.build_test)} / ${limit(p.maxWorkersByLane.build_test ?? null)})`,
     `  bot turns        ${n(s.activeBotTurns)} / ${limit(p.maxBotTurns)}`,
     `  live sessions    ${n(s.liveSessions)} / ${limit(p.maxLiveSessions)}  (idle > ${limit(p.idleSessionMinutes, 'm')}: ${n(s.idleSessions)})`,
@@ -100,11 +102,23 @@ export function formatCapacityStatus(status: CapacityStatus): string {
     `  worktree volume  ${n(s.worktreeVolumeFreePct, 1)}% free at ${p.worktreeVolumePath ?? 'unknown'} (min ${limit(p.minWorktreeVolumeFreePct, '%')})`,
     `  swap used        ${n(s.swapUsedGb, 1)}GB (max ${limit(p.maxSwapUsedGb, 'GB')})`,
     `  memory headroom  ${n(s.memoryHeadroomGb, 1)}GB (min ${limit(p.minMemoryHeadroomGb, 'GB')}, build/test ${limit(p.minBuildTestMemoryHeadroomGb, 'GB')})`,
-    'Next request would be:',
+    p.mode === 'enforce' ? 'Next request would be:' : 'Enforce would decide:',
     ...Object.entries(status.decisions).map(
       ([name, decision]) => `  ${name.padEnd(20)} ${decision}`
     )
   ]
+  const observed = status.observed ?? []
+  if (observed.length > 0) {
+    lines.push(
+      `Would have queued or refused (last ${observed.length}):`,
+      ...observed
+        .slice(0, 10)
+        .map(
+          (entry) =>
+            `  ${new Date(entry.at).toISOString()} ${entry.kind} ${entry.label} — ${entry.reason.message}`
+        )
+    )
+  }
   if (status.queue.length > 0) {
     lines.push(
       'Queued:',

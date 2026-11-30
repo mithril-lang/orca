@@ -42,3 +42,10 @@ export type QueuedEntry = {
   reason: CapacityReason
   start: () => void
 }
+
+export type CapacityObservation = {
+  at: number
+  kind: CapacityRequest['kind']
+  label: string
+  reason: CapacityReason
+}

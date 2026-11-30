@@ -31,6 +31,28 @@ export async function readHostResourceMetrics(input: {
   }
 }
 
+const RESOURCE_TTL_MS = 5_000
+
+/** Admissions in a burst share one OS read; a started admission invalidates it. */
+export class HostResourceMetricsCache {
+  private cached: { at: number; key: string | null; value: Promise<HostResourceMetrics> } | null =
+    null
+
+  read(platform: NodeJS.Platform, worktreeVolumePath: string | null): Promise<HostResourceMetrics> {
+    const cached = this.cached
+    if (cached && cached.key === worktreeVolumePath && Date.now() - cached.at <= RESOURCE_TTL_MS) {
+      return cached.value
+    }
+    const value = readHostResourceMetrics({ platform, worktreeVolumePath, readMemory: true })
+    this.cached = { at: Date.now(), key: worktreeVolumePath, value }
+    return value
+  }
+
+  invalidate(): void {
+    this.cached = null
+  }
+}
+
 function internalVolumeRoot(platform: NodeJS.Platform): string {
   if (platform === 'win32') {
     const anchor = process.env.SystemDrive || process.env.SystemRoot || 'C:'

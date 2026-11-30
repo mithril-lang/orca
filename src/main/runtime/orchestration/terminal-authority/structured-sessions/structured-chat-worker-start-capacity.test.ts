@@ -36,23 +36,28 @@ beforeEach(() => {
   ).mockImplementation(async (selector) => ({ id: selector.replace(/^id:/, ''), repoId: 'repo' }))
 })
 
+function atWorkerLimit(mode: 'observe' | 'enforce') {
+  const gate = capacityGateFor(runtime)
+  const state = { activeNormal: 6 }
+  vi.spyOn(gate, 'policy').mockReturnValue({ ...defaultCapacityPolicy('local-mac'), mode })
+  vi.spyOn(gate, 'snapshot').mockImplementation(async (): Promise<HostSnapshot> => ({
+    activeWorkers: { normal: state.activeNormal, build_test: 0 },
+    activeBotTurns: 0,
+    liveSessions: 2,
+    liveWorktrees: 3,
+    freeDiskGb: { internal: 100 },
+    worktreeVolumeFreePct: 50,
+    swapUsedGb: 1
+  }))
+  return { gate, state }
+}
+
 describe('worker-start capacity admission', () => {
   it('queues a start at 6/6 workers and starts it when a slot frees', async () => {
     await openChat(COORDINATOR)
     const worker = await openChat(PEER_CHAT)
     const { taskId } = await coordinatorRunAndTask()
-    const gate = capacityGateFor(runtime)
-    let activeNormal = 6
-    vi.spyOn(gate, 'policy').mockReturnValue(defaultCapacityPolicy('local-mac'))
-    vi.spyOn(gate, 'snapshot').mockImplementation(async (): Promise<HostSnapshot> => ({
-      activeWorkers: { normal: activeNormal, build_test: 0 },
-      activeBotTurns: 0,
-      liveSessions: 2,
-      liveWorktrees: 3,
-      freeDiskGb: { internal: 100 },
-      worktreeVolumeFreePct: 50,
-      swapUsedGb: 1
-    }))
+    const { gate, state } = atWorkerLimit('enforce')
 
     const receipt = await call(
       'orchestration.workerStart',
@@ -69,7 +74,7 @@ describe('worker-start capacity admission', () => {
     expect(db.getDispatchContext(taskId)).toBeUndefined()
     expect(worker.turns).toHaveLength(0)
 
-    activeNormal = 5
+    state.activeNormal = 5
     await gate.drain()
 
     await vi.waitFor(() => expect(worker.turns).toHaveLength(1), WAIT)
@@ -79,5 +84,29 @@ describe('worker-start capacity admission', () => {
       WAIT
     )
     expect(gate.queueView()).toEqual([])
+  })
+
+  it('in observe mode starts at 6/6 workers and records what enforce would have queued', async () => {
+    await openChat(COORDINATOR)
+    const worker = await openChat(PEER_CHAT)
+    const { taskId } = await coordinatorRunAndTask()
+    const { gate } = atWorkerLimit('observe')
+
+    const started = call(
+      'orchestration.workerStart',
+      { task: taskId, terminal: WORKER },
+      { sessionId: COORDINATOR }
+    )
+    await vi.waitFor(() => expect(worker.turns).toHaveLength(1), WAIT)
+    await settleTurn(PEER_CHAT, 0)
+
+    expect(await started).toMatchObject({ state: 'ready' })
+    expect(gate.queueView()).toEqual([])
+    expect(gate.observationView()).toEqual([
+      expect.objectContaining({
+        kind: 'worker',
+        reason: expect.objectContaining({ limit: 'workers', current: 6, max: 6 })
+      })
+    ])
   })
 })

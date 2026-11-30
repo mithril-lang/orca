@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { VKE_PLANS } from '../../capacity/capacity-policy'
+import { CAPACITY_MODES, VKE_PLANS } from '../../capacity/capacity-policy'
 
 const Limit = z.number().int().min(0).nullable()
 const Gb = z.number().min(0).nullable()
@@ -8,7 +8,7 @@ export const CapacityUpdate = z
   .object({
     /** Drop every saved capacity setting and return to this host's defaults. */
     reset: z.boolean().optional(),
-    enabled: z.boolean().optional(),
+    mode: z.enum(CAPACITY_MODES).optional(),
     profile: z.enum(['auto', 'local-mac', 'vke', 'generic']).optional(),
     vkePlan: z.enum(VKE_PLANS).optional(),
     worktreeVolumePath: z.string().min(1).optional(),

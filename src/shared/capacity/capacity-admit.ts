@@ -14,7 +14,7 @@ export function admit(
   request: CapacityRequest
 ): CapacityDecision {
   const warnings: string[] = []
-  if (!policy.enabled) {
+  if (policy.mode === 'off') {
     return { decision: 'admit', warnings }
   }
   const checks = checksFor(policy, snapshot, request)

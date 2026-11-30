@@ -9,9 +9,10 @@ import {
   type CapacityRequest,
   type HostSnapshot
 } from '../../../../shared/capacity/capacity-policy'
-import { readHostResourceMetrics, type HostResourceMetrics } from './host-capacity-metrics'
+import { HostResourceMetricsCache } from './host-capacity-metrics'
 import type {
   CapacityGateHost,
+  CapacityObservation,
   CapacityQueueEntryView,
   CapacityQueuedReceipt,
   QueuedEntry as Entry,
@@ -21,8 +22,8 @@ import type {
 
 // Releases drain at once; this retry only catches disk, swap or session changes with no signal.
 const RETRY_MIN_MS = 10_000
+const OBSERVATION_LIMIT = 50
 const RETRY_MAX_MS = 120_000
-const RESOURCE_TTL_MS = 5_000
 const SCAN_TTL_MS = 30_000
 
 /**
@@ -36,10 +37,11 @@ export class CapacityGate {
     worker: { normal: 0, build_test: 0 },
     bot_turn: { normal: 0, build_test: 0 }
   }
+  private readonly observations: CapacityObservation[] = []
   private timer: ReturnType<typeof setTimeout> | null = null
   private retryMs = RETRY_MIN_MS
   private draining = false
-  private resources: { at: number; key: string; value: Promise<HostResourceMetrics> } | null = null
+  private readonly resources = new HostResourceMetricsCache()
   private scans: {
     at: number
     value: Promise<{ sessions?: { live: number; idle: number }; worktrees?: number }>
@@ -71,7 +73,7 @@ export class CapacityGate {
 
   async snapshot(policy = this.policy()): Promise<HostSnapshot> {
     const [resources, scans] = await Promise.all([
-      this.readResources(policy),
+      this.resources.read(this.platform, policy.worktreeVolumePath),
       this.readScans(policy)
     ])
     const workers = safely(() => this.host.activeWorkers())
@@ -96,16 +98,35 @@ export class CapacityGate {
     }
   }
 
-  async check(request: CapacityRequest): Promise<CapacityDecision> {
+  /** In observe mode a would-be queue is admitted and recorded instead. */
+  async check(request: CapacityRequest, label: string = request.kind): Promise<CapacityDecision> {
     const policy = this.policy()
-    if (!policy.enabled) {
+    if (policy.mode === 'off') {
       return { decision: 'admit', warnings: [] }
     }
     const decision = admit(policy, await this.snapshot(policy), request)
     for (const warning of decision.warnings) {
       console.warn(`[capacity] ${warning}`)
     }
-    return decision
+    if (decision.decision === 'admit' || policy.mode === 'enforce') {
+      return decision
+    }
+    this.observations.unshift({
+      at: Date.now(),
+      kind: request.kind,
+      label,
+      reason: decision.reason
+    })
+    this.observations.length = Math.min(this.observations.length, OBSERVATION_LIMIT)
+    console.info(
+      `[capacity] observe: would queue ${request.kind} "${label}": ${decision.reason.message}; admitted (mode observe)`
+    )
+    return { decision: 'admit', warnings: decision.warnings, observed: decision.reason }
+  }
+
+  /** Newest first: what an enforcing gate would have queued or refused. */
+  observationView(): CapacityObservation[] {
+    return [...this.observations]
   }
 
   /**
@@ -122,9 +143,9 @@ export class CapacityGate {
   }): Promise<{ started: T } | { queued: CapacityQueuedReceipt } | { refused: CapacityReason }> {
     const kind = input.request.kind
     const decision =
-      this.queues[kind].length > 0 && this.policy().enabled
+      this.queues[kind].length > 0 && this.policy().mode === 'enforce'
         ? await this.headOfLineDecision(kind)
-        : await this.check(input.request)
+        : await this.check(input.request, input.label)
     if (decision.decision === 'admit') {
       return { started: await this.runReserved(input.request, () => input.start(false)) }
     }
@@ -142,9 +163,9 @@ export class CapacityGate {
   /** Waits (FIFO) until a slot is free; the returned release frees the reservation. */
   async waitForSlot(request: QueuedRequest, label: string): Promise<() => void> {
     const decision =
-      this.queues[request.kind].length > 0 && this.policy().enabled
+      this.queues[request.kind].length > 0 && this.policy().mode === 'enforce'
         ? await this.headOfLineDecision(request.kind)
-        : await this.check(request)
+        : await this.check(request, label)
     if (decision.decision === 'admit') {
       return this.reserve(request)
     }
@@ -180,7 +201,7 @@ export class CapacityGate {
           if (!head) {
             break
           }
-          const decision = await this.check(head.request)
+          const decision = await this.check(head.request, head.label)
           if (decision.decision === 'queue') {
             head.reason = decision.reason
             break
@@ -194,7 +215,7 @@ export class CapacityGate {
           head.start()
           admitted = true
           // Starting reserves a slot; the next head sees it.
-          this.resources = null
+          this.resources.invalidate()
         }
       }
     } finally {
@@ -285,26 +306,6 @@ export class CapacityGate {
     } else if (!waiting && this.timer) {
       this.dispose()
     }
-  }
-
-  private readResources(policy: CapacityPolicy): Promise<HostResourceMetrics> {
-    const key = `${policy.worktreeVolumePath}|${policy.maxSwapUsedGb !== null || policy.minMemoryHeadroomGb !== null}`
-    if (
-      !this.resources ||
-      this.resources.key !== key ||
-      Date.now() - this.resources.at > RESOURCE_TTL_MS
-    ) {
-      this.resources = {
-        at: Date.now(),
-        key,
-        value: readHostResourceMetrics({
-          platform: this.platform,
-          worktreeVolumePath: policy.worktreeVolumePath,
-          readMemory: true
-        })
-      }
-    }
-    return this.resources.value
   }
 
   private readScans(policy: CapacityPolicy) {

@@ -22,7 +22,8 @@ export const CAPACITY_COMMAND_SPECS: CommandSpec[] = [
     allowedFlags: [...GLOBAL_FLAGS],
     notes: [
       'Read-only. Workers, bot turns, live agent sessions, worktrees, disk watermarks and swap or cgroup memory headroom, each against its limit.',
-      'Set ORCA_CAPACITY_ADMISSION=off in the Orca app environment to turn admission off without changing settings.'
+      'Mode observe (default) records what enforce would queue or refuse without blocking anything; enforce queues or refuses; off skips the checks.',
+      'Set ORCA_CAPACITY_ADMISSION=off in the Orca app environment to turn admission off; it wins over the mode setting.'
     ],
     examples: ['orca capacity status', 'orca capacity status --json']
   },
@@ -30,10 +31,10 @@ export const CAPACITY_COMMAND_SPECS: CommandSpec[] = [
     path: ['capacity', 'set'],
     summary: "Change this host's capacity admission settings",
     usage:
-      'orca capacity set [--enabled <true|false>] [--profile <auto|local-mac|vke|generic>] [--vke-plan <plan>] [--worktree-volume <path>] [--max-workers <n|null>] [--max-normal-workers <n|null>] [--max-build-test-workers <n|null>] [--max-bot-turns <n|null>] [--max-sessions <n|null>] [--max-worktrees <n|null>] [--idle-minutes <n|null>] [--min-internal-free-gb <n|null>] [--min-worktree-volume-free-pct <n|null>] [--max-swap-gb <n|null>] [--min-memory-headroom-gb <n|null>] [--min-build-test-headroom-gb <n|null>] [--reset] [--json]',
+      'orca capacity set [--mode <observe|enforce|off>] [--profile <auto|local-mac|vke|generic>] [--vke-plan <plan>] [--worktree-volume <path>] [--max-workers <n|null>] [--max-normal-workers <n|null>] [--max-build-test-workers <n|null>] [--max-bot-turns <n|null>] [--max-sessions <n|null>] [--max-worktrees <n|null>] [--idle-minutes <n|null>] [--min-internal-free-gb <n|null>] [--min-worktree-volume-free-pct <n|null>] [--max-swap-gb <n|null>] [--min-memory-headroom-gb <n|null>] [--min-build-test-headroom-gb <n|null>] [--reset] [--json]',
     allowedFlags: [
       ...GLOBAL_FLAGS,
-      'enabled',
+      'mode',
       'profile',
       'vke-plan',
       'worktree-volume',
@@ -48,7 +49,7 @@ export const CAPACITY_COMMAND_SPECS: CommandSpec[] = [
     ],
     examples: [
       'orca capacity set --max-workers 8',
-      'orca capacity set --enabled false',
+      'orca capacity set --mode enforce',
       'orca capacity set --profile vke --vke-plan vc2-6c-16gb'
     ]
   }

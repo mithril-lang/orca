@@ -35,10 +35,17 @@ export type CapacityLimits = {
   minBuildTestMemoryHeadroomGb: number | null
 }
 
+/** observe: decide and record, never queue or refuse. enforce: queue or refuse. off: skip. */
+export type CapacityMode = 'observe' | 'enforce' | 'off'
+
+export const CAPACITY_MODES = ['observe', 'enforce', 'off'] as const
+
 export type CapacityPolicy = CapacityLimits & {
   id: string
   profile: CapacityHostProfile
-  enabled: boolean
+  mode: CapacityMode
+  /** env: ORCA_CAPACITY_ADMISSION=off won; setting: capacityAdmission.mode; default: observe. */
+  modeSource: 'env' | 'setting' | 'default'
   /** Physical ceilings an override can never exceed (VKE: hard normal-turn ceiling). */
   ceilings: Partial<Record<CapacityLane, number>>
   /** Where new worktrees land; the worktree-volume watermark is measured here. */
@@ -52,13 +59,13 @@ export type CapacityLimitOverrides = Partial<
 >
 
 export type CapacityAdmissionGlobalSettings = {
-  /** Host capacity admission. Absent means this host's defaults, on. */
+  /** Host capacity admission. Absent means this host's defaults in observe mode. */
   capacityAdmission?: CapacityAdmissionSettings
 }
 
 export type CapacityAdmissionSettings = {
-  /** Default true. ORCA_CAPACITY_ADMISSION=off is the env kill switch. */
-  enabled?: boolean
+  /** Default observe. ORCA_CAPACITY_ADMISSION=off is the env kill switch and wins. */
+  mode?: CapacityMode
   /** Default 'auto': ORCA_VKE_PLAN selects vke, macOS selects local-mac, else generic. */
   profile?: 'auto' | CapacityHostProfile
   vkePlan?: VkePlan
@@ -122,7 +129,8 @@ export type CapacityReason = {
 }
 
 export type CapacityDecision =
-  | { decision: 'admit'; warnings: string[] }
+  /** `observed` is the reason an enforcing gate would have queued this request. */
+  | { decision: 'admit'; warnings: string[]; observed?: CapacityReason }
   | { decision: 'queue'; reason: CapacityReason; warnings: string[] }
 
 const LOCAL_MAC_LIMITS: CapacityLimits = {
@@ -170,7 +178,8 @@ export function defaultCapacityPolicy(
       ...(small ? { maxWorkers: 5, maxWorkersByLane: { normal: 5, build_test: 0 } } : {}),
       id: `vke:${vkePlan}`,
       profile,
-      enabled: true,
+      mode: 'observe',
+      modeSource: 'default',
       ceilings: { normal: small ? 5 : VKE_NORMAL_TURN_CEILING, build_test: small ? 0 : 1 },
       worktreeVolumePath: VKE_WORKTREE_VOLUME_PATH
     }
@@ -180,7 +189,8 @@ export function defaultCapacityPolicy(
     ...(profile === 'generic' ? { maxSwapUsedGb: null } : {}),
     id: profile,
     profile,
-    enabled: true,
+    mode: 'observe',
+    modeSource: 'default',
     ceilings: {},
     worktreeVolumePath: null
   }
@@ -232,7 +242,8 @@ export function resolveCapacityPolicy(input: {
     ...base,
     ...overrides,
     maxWorkersByLane: byLane,
-    enabled: !killed && input.settings?.enabled !== false,
+    mode: killed ? 'off' : (input.settings?.mode ?? 'observe'),
+    modeSource: killed ? 'env' : input.settings?.mode ? 'setting' : 'default',
     worktreeVolumePath:
       input.settings?.worktreeVolumePath ??
       base.worktreeVolumePath ??

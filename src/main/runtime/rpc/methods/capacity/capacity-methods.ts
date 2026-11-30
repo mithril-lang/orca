@@ -57,7 +57,8 @@ async function capacityStatus(runtime: OrcaRuntimeService) {
     snapshot,
     decisions,
     queue: gate.queueView(),
-    killSwitch: { env: 'ORCA_CAPACITY_ADMISSION', active: !policy.enabled }
+    observed: gate.observationView(),
+    killSwitch: { env: 'ORCA_CAPACITY_ADMISSION', active: policy.modeSource === 'env' }
   }
 }
 

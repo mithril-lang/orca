@@ -135,9 +135,9 @@ describe('admit kill switch and missing metrics', () => {
     expect(admit(policy, full, worker)).toEqual({ decision: 'admit', warnings: [] })
   })
 
-  it('admits everything when the setting disables the gate', () => {
+  it('admits everything when the mode setting is off', () => {
     const policy = resolveCapacityPolicy({
-      settings: { enabled: false },
+      settings: { mode: 'off' },
       platform: 'darwin',
       env: {}
     })
@@ -163,6 +163,32 @@ describe('admit kill switch and missing metrics', () => {
     expect(limitOf({ freeDiskGb: {} }, worker)).toBe('internal_disk')
     expect(limitOf({ worktreeVolumeFreePct: undefined }, { kind: 'worktree' })).toBe(
       'worktree_volume'
+    )
+  })
+})
+
+describe('resolveCapacityPolicy mode', () => {
+  it('defaults to observe, takes the setting, and lets the env kill switch win', () => {
+    expect(resolveCapacityPolicy({ platform: 'darwin', env: {} })).toMatchObject({
+      mode: 'observe',
+      modeSource: 'default'
+    })
+    expect(
+      resolveCapacityPolicy({ settings: { mode: 'enforce' }, platform: 'darwin', env: {} })
+    ).toMatchObject({ mode: 'enforce', modeSource: 'setting' })
+    expect(
+      resolveCapacityPolicy({
+        settings: { mode: 'enforce' },
+        platform: 'darwin',
+        env: { ORCA_CAPACITY_ADMISSION: 'off' }
+      })
+    ).toMatchObject({ mode: 'off', modeSource: 'env' })
+  })
+
+  it('still computes the would-be decision in observe mode', () => {
+    const observing = resolveCapacityPolicy({ platform: 'darwin', env: {} })
+    expect(limitOf({ activeWorkers: { normal: 6, build_test: 0 } }, worker, observing)).toBe(
+      'workers'
     )
   })
 })
