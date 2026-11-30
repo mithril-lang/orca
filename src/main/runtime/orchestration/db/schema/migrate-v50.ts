@@ -7,7 +7,7 @@ export function migrateV50(this: OrchestrationDb, current: number): void {
   }
   if (!this.hasColumn('dispatch_contexts', 'capacity_class')) {
     this.db.exec(
-      "ALTER TABLE dispatch_contexts ADD COLUMN capacity_class TEXT NOT NULL DEFAULT 'normal'"
+      "ALTER TABLE dispatch_contexts ADD COLUMN capacity_class TEXT NOT NULL DEFAULT 'normal' CHECK(capacity_class IN ('normal', 'build_test'))"
     )
   }
   this.db.exec(`

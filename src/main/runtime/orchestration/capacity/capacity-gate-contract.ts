@@ -49,3 +49,11 @@ export type CapacityObservation = {
   label: string
   reason: CapacityReason
 }
+
+export type QueueKey = 'worker:normal' | 'worker:build_test' | 'bot_turn'
+
+export const QUEUE_KEYS: readonly QueueKey[] = ['worker:normal', 'worker:build_test', 'bot_turn']
+
+export function queueKey(request: QueuedRequest): QueueKey {
+  return request.kind === 'worker' ? `worker:${request.lane}` : 'bot_turn'
+}

@@ -17,8 +17,10 @@ import type {
   CapacityQueuedReceipt,
   QueuedEntry as Entry,
   QueuedKind,
+  QueueKey,
   QueuedRequest
 } from './capacity-gate-contract'
+import { QUEUE_KEYS, queueKey } from './capacity-gate-contract'
 
 // Releases drain at once; this retry only catches disk, swap or session changes with no signal.
 const RETRY_MIN_MS = 10_000
@@ -28,11 +30,16 @@ const SCAN_TTL_MS = 30_000
 
 /**
  * Per-host admission: counts come from the host, resources from the OS, and decisions from the
- * pure admit(). Denied work waits in an in-memory FIFO per kind and starts when capacity frees;
+ * pure admit(). Denied work waits in an in-memory FIFO per lane and starts when capacity frees;
  * the queue does not survive an app restart.
  */
 export class CapacityGate {
-  private readonly queues: Record<QueuedKind, Entry[]> = { worker: [], bot_turn: [] }
+  // One FIFO per lane, so a waiting build/test worker never holds up a normal one.
+  private readonly queues: Record<QueueKey, Entry[]> = {
+    'worker:normal': [],
+    'worker:build_test': [],
+    bot_turn: []
+  }
   private readonly reserved: Record<QueuedKind, Record<CapacityLane, number>> = {
     worker: { normal: 0, build_test: 0 },
     bot_turn: { normal: 0, build_test: 0 }
@@ -142,9 +149,10 @@ export class CapacityGate {
     queueWhenFull?: boolean
   }): Promise<{ started: T } | { queued: CapacityQueuedReceipt } | { refused: CapacityReason }> {
     const kind = input.request.kind
+    const key = queueKey(input.request)
     const decision =
-      this.queues[kind].length > 0 && this.policy().mode === 'enforce'
-        ? await this.headOfLineDecision(kind)
+      this.queues[key].length > 0 && this.policy().mode === 'enforce'
+        ? await this.headOfLineDecision(key)
         : await this.check(input.request, input.label)
     if (decision.decision === 'admit') {
       return { started: await this.runReserved(input.request, () => input.start(false)) }
@@ -163,8 +171,8 @@ export class CapacityGate {
   /** Waits (FIFO) until a slot is free; the returned release frees the reservation. */
   async waitForSlot(request: QueuedRequest, label: string): Promise<() => void> {
     const decision =
-      this.queues[request.kind].length > 0 && this.policy().mode === 'enforce'
-        ? await this.headOfLineDecision(request.kind)
+      this.queues[queueKey(request)].length > 0 && this.policy().mode === 'enforce'
+        ? await this.headOfLineDecision(queueKey(request))
         : await this.check(request, label)
     if (decision.decision === 'admit') {
       return this.reserve(request)
@@ -175,10 +183,10 @@ export class CapacityGate {
   }
 
   queueView(): CapacityQueueEntryView[] {
-    return (['worker', 'bot_turn'] as const).flatMap((kind) =>
-      this.queues[kind].map((entry, index) => ({
+    return QUEUE_KEYS.flatMap((key) =>
+      this.queues[key].map((entry, index) => ({
         id: entry.id,
-        kind,
+        kind: entry.request.kind,
         label: entry.label,
         enqueuedAt: entry.enqueuedAt,
         position: index + 1,
@@ -195,9 +203,9 @@ export class CapacityGate {
     this.draining = true
     let admitted = false
     try {
-      for (const kind of ['worker', 'bot_turn'] as const) {
+      for (const key of QUEUE_KEYS) {
         for (;;) {
-          const head = this.queues[kind][0]
+          const head = this.queues[key][0]
           if (!head) {
             break
           }
@@ -206,9 +214,9 @@ export class CapacityGate {
             head.reason = decision.reason
             break
           }
-          this.queues[kind].shift()
+          this.queues[key].shift()
           console.info(
-            `[capacity] admitted queued ${kind} "${head.label}" after ${Math.round(
+            `[capacity] admitted queued ${key} "${head.label}" after ${Math.round(
               (Date.now() - head.enqueuedAt) / 1000
             )}s`
           )
@@ -230,9 +238,9 @@ export class CapacityGate {
     this.timer = null
   }
 
-  private async headOfLineDecision(kind: QueuedKind): Promise<CapacityDecision> {
+  private async headOfLineDecision(key: QueueKey): Promise<CapacityDecision> {
     await this.drain()
-    const head = this.queues[kind][0]
+    const head = this.queues[key][0]
     return head
       ? { decision: 'queue', reason: head.reason, warnings: [] }
       : { decision: 'admit', warnings: [] }
@@ -252,17 +260,17 @@ export class CapacityGate {
       reason,
       start
     }
-    this.queues[request.kind].push(entry)
+    this.queues[queueKey(request)].push(entry)
     this.retryMs = RETRY_MIN_MS
     console.info(
-      `[capacity] queued ${request.kind} "${label}" (${entry.id}) at position ${this.queues[request.kind].length}: ${reason.message}. In-memory only; an app restart drops it.`
+      `[capacity] queued ${request.kind} "${label}" (${entry.id}) at position ${this.queues[queueKey(request)].length}: ${reason.message}. In-memory only; an app restart drops it.`
     )
     this.syncTimer()
     return entry
   }
 
   private receipt(entry: Entry): CapacityQueuedReceipt {
-    const position = this.queues[entry.request.kind].indexOf(entry) + 1
+    const position = this.queues[queueKey(entry.request)].indexOf(entry) + 1
     return {
       status: 'queued',
       queue: { id: entry.id, position, kind: entry.request.kind },
@@ -296,7 +304,7 @@ export class CapacityGate {
   }
 
   private syncTimer(): void {
-    const waiting = this.queues.worker.length + this.queues.bot_turn.length > 0
+    const waiting = QUEUE_KEYS.some((key) => this.queues[key].length > 0)
     if (waiting && !this.timer) {
       this.timer = setTimeout(() => {
         this.timer = null

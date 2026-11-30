@@ -158,6 +158,11 @@ export async function requestAutomationDispatch(
   // The slot is held only until the run reads as dispatching, which the host then counts.
   const releaseSlot = await automationBotTurnSlot(ctx.store)?.(automation.name)
   try {
+    // The wait can be long: the run may have settled, or Orca stopped, meanwhile.
+    run = readRun()
+    if (run.status !== 'pending') {
+      return returnDurable(run)
+    }
     await ctx.runs.updateRun({
       runId: run.id,
       status: 'dispatching',
