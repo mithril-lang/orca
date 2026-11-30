@@ -45,7 +45,9 @@ export const CAPACITY_METHODS = [
 async function capacityStatus(runtime: OrcaRuntimeService) {
   const gate = capacityGateFor(runtime)
   const policy = gate.policy()
-  const snapshot = await gate.snapshot(policy)
+  // A status read may wait for a fresh probe; requests never do.
+  await gate.refresh(policy)
+  const snapshot = gate.snapshot(policy)
   const decisions = Object.fromEntries(
     Object.entries(PROBES).map(([name, request]) => {
       const decision = admit(policy, snapshot, request)
@@ -57,7 +59,9 @@ async function capacityStatus(runtime: OrcaRuntimeService) {
     snapshot,
     decisions,
     queue: gate.queueView(),
-    observed: gate.observationView(),
+    observed: gate.records.observations(),
+    failed: gate.records.failures(),
+    probeAgeMs: gate.probeAgeMs(policy),
     killSwitch: { env: 'ORCA_CAPACITY_ADMISSION', active: policy.modeSource === 'env' }
   }
 }

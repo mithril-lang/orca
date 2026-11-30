@@ -165,6 +165,14 @@ describe('admit kill switch and missing metrics', () => {
       'worktree_volume'
     )
   })
+
+  it('checks the worktree volume only for a request that creates a worktree', () => {
+    const unread = { worktreeVolumeFreePct: undefined }
+    expect(limitOf(unread, { kind: 'worker', lane: 'normal', createsWorktree: false })).toBe(
+      'admit'
+    )
+    expect(limitOf(unread, worker)).toBe('worktree_volume')
+  })
 })
 
 describe('resolveCapacityPolicy mode', () => {

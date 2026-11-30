@@ -9,10 +9,11 @@ import {
   type CapacityRequest,
   type HostSnapshot
 } from '../../../../shared/capacity/capacity-policy'
-import { HostResourceMetricsCache } from './host-capacity-metrics'
+import { HostProbeCache, type ProbeCacheTiming } from './host-probe-cache'
+import { probeHostMetrics, probeKey } from './host-probe'
+import { CapacityGateRecords } from './capacity-gate-records'
 import type {
   CapacityGateHost,
-  CapacityObservation,
   CapacityQueueEntryView,
   CapacityQueuedReceipt,
   QueuedEntry as Entry,
@@ -20,17 +21,17 @@ import type {
   QueueKey,
   QueuedRequest
 } from './capacity-gate-contract'
-import { QUEUE_KEYS, queueKey } from './capacity-gate-contract'
+import { QUEUE_KEYS, queueKey, queuedReceipt } from './capacity-gate-contract'
 
 // Releases drain at once; this retry only catches disk, swap or session changes with no signal.
 const RETRY_MIN_MS = 10_000
-const OBSERVATION_LIMIT = 50
 const RETRY_MAX_MS = 120_000
-const SCAN_TTL_MS = 30_000
+const PROBE_TIMEOUT_MS = 10_000
 
 /**
  * Per-host admission: counts come from the host, resources from the OS, and decisions from the
- * pure admit(). Denied work waits in an in-memory FIFO per lane and starts when capacity frees;
+ * pure admit(). Slow host probes are cached and refreshed in the background, so no request
+ * ever waits for one. Denied work waits in an in-memory FIFO per lane and starts when capacity frees;
  * the queue does not survive an app restart.
  */
 export class CapacityGate {
@@ -44,21 +45,28 @@ export class CapacityGate {
     worker: { normal: 0, build_test: 0 },
     bot_turn: { normal: 0, build_test: 0 }
   }
-  private readonly observations: CapacityObservation[] = []
+  /** Observe-mode would-be denials and queued starts that failed, for `orca capacity status`. */
+  readonly records = new CapacityGateRecords()
   private timer: ReturnType<typeof setTimeout> | null = null
   private retryMs = RETRY_MIN_MS
   private draining = false
-  private readonly resources = new HostResourceMetricsCache()
-  private scans: {
-    at: number
-    value: Promise<{ sessions?: { live: number; idle: number }; worktrees?: number }>
-  } | null = null
+  private drainAgain = false
+  private readonly probes: HostProbeCache
+  private readonly probeTimeoutMs: number
 
   constructor(
     private readonly host: CapacityGateHost,
     private readonly platform: NodeJS.Platform = process.platform,
-    private readonly env: NodeJS.ProcessEnv = process.env
-  ) {}
+    private readonly env: NodeJS.ProcessEnv = process.env,
+    options: { timing?: ProbeCacheTiming; probeTimeoutMs?: number } = {}
+  ) {
+    this.probeTimeoutMs = options.probeTimeoutMs ?? PROBE_TIMEOUT_MS
+    this.probes = new HostProbeCache(
+      (key) => probeHostMetrics({ host, platform, key, timeoutMs: this.probeTimeoutMs }),
+      () => this.afterProbe(),
+      options.timing
+    )
+  }
 
   policy(): CapacityPolicy {
     let settings: ReturnType<CapacityGateHost['settings']> = null
@@ -78,17 +86,15 @@ export class CapacityGate {
     })
   }
 
-  async snapshot(policy = this.policy()): Promise<HostSnapshot> {
-    const [resources, scans] = await Promise.all([
-      this.resources.read(this.platform, policy.worktreeVolumePath),
-      this.readScans(policy)
-    ])
+  /** Live counts plus the cached probe result; missing or stale probes read as unknown. */
+  snapshot(policy = this.policy()): HostSnapshot {
+    const probed = this.probes.read(probeKey(policy)) ?? {}
     const workers = safely(() => this.host.activeWorkers())
     const botTurns = safely(() => this.host.activeBotTurns())
     const reservedWorkers = this.reserved.worker
     const reservedTurns = this.reserved.bot_turn.normal
     return {
-      ...resources,
+      ...probed,
       ...(workers
         ? {
             activeWorkers: {
@@ -97,43 +103,34 @@ export class CapacityGate {
             }
           }
         : {}),
-      ...(botTurns === undefined ? {} : { activeBotTurns: botTurns + reservedTurns }),
-      ...(scans.sessions
-        ? { liveSessions: scans.sessions.live, idleSessions: scans.sessions.idle }
-        : {}),
-      ...(scans.worktrees === undefined ? {} : { liveWorktrees: scans.worktrees })
+      ...(botTurns === undefined ? {} : { activeBotTurns: botTurns + reservedTurns })
     }
   }
 
-  /** In observe mode a would-be queue is admitted and recorded instead. */
+  /** Re-probes the host now; bounded by the per-probe timeouts. */
+  refresh(policy = this.policy()): Promise<void> {
+    return this.probes.refresh(probeKey(policy))
+  }
+
+  probeAgeMs(policy = this.policy()): number | null {
+    return this.probes.ageMs(probeKey(policy))
+  }
+
+  /** Never awaits a probe. In observe mode a would-be queue is admitted and recorded instead. */
   async check(request: CapacityRequest, label: string = request.kind): Promise<CapacityDecision> {
     const policy = this.policy()
     if (policy.mode === 'off') {
       return { decision: 'admit', warnings: [] }
     }
-    const decision = admit(policy, await this.snapshot(policy), request)
+    const decision = admit(policy, this.snapshot(policy), request)
     for (const warning of decision.warnings) {
       console.warn(`[capacity] ${warning}`)
     }
     if (decision.decision === 'admit' || policy.mode === 'enforce') {
       return decision
     }
-    this.observations.unshift({
-      at: Date.now(),
-      kind: request.kind,
-      label,
-      reason: decision.reason
-    })
-    this.observations.length = Math.min(this.observations.length, OBSERVATION_LIMIT)
-    console.info(
-      `[capacity] observe: would queue ${request.kind} "${label}": ${decision.reason.message}; admitted (mode observe)`
-    )
+    this.records.observe(request.kind, label, decision.reason)
     return { decision: 'admit', warnings: decision.warnings, observed: decision.reason }
-  }
-
-  /** Newest first: what an enforcing gate would have queued or refused. */
-  observationView(): CapacityObservation[] {
-    return [...this.observations]
   }
 
   /**
@@ -143,37 +140,37 @@ export class CapacityGate {
   async admitOrQueue<T>(input: {
     request: QueuedRequest
     label: string
-    /** `queued` is true when this runs later from the queue, after the caller got its receipt. */
-    start: (queued: boolean) => Promise<T>
+    /**
+     * `queued` is true when this runs later from the queue, after the caller got its receipt.
+     * Call `counted` once the host counts the work itself (its Dispatch row exists), so the
+     * gate's reservation stops counting it a second time.
+     */
+    start: (queued: boolean, counted: () => void) => Promise<T>
     /** False refuses instead of queueing, for callers that cannot take a queued receipt. */
     queueWhenFull?: boolean
   }): Promise<{ started: T } | { queued: CapacityQueuedReceipt } | { refused: CapacityReason }> {
-    const kind = input.request.kind
-    const key = queueKey(input.request)
-    const decision =
-      this.queues[key].length > 0 && this.policy().mode === 'enforce'
-        ? await this.headOfLineDecision(key)
-        : await this.check(input.request, input.label)
+    const decision = await this.decide(input.request, input.label)
     if (decision.decision === 'admit') {
-      return { started: await this.runReserved(input.request, () => input.start(false)) }
+      return {
+        started: await this.runReserved(input.request, (counted) => input.start(false, counted))
+      }
     }
     if (input.queueWhenFull === false) {
       return { refused: decision.reason }
     }
     const entry = this.enqueue(input.request, input.label, decision.reason, () => {
-      void this.runReserved(input.request, () => input.start(true)).catch((error: unknown) =>
-        console.error(`[capacity] queued ${kind} "${input.label}" failed to start`, error)
+      void this.runReserved(input.request, (counted) => input.start(true, counted)).catch(
+        (error: unknown) => this.records.fail(entry, error)
       )
     })
-    return { queued: this.receipt(entry) }
+    return {
+      queued: queuedReceipt(entry, this.queues[queueKey(entry.request)].indexOf(entry) + 1)
+    }
   }
 
   /** Waits (FIFO) until a slot is free; the returned release frees the reservation. */
   async waitForSlot(request: QueuedRequest, label: string): Promise<() => void> {
-    const decision =
-      this.queues[queueKey(request)].length > 0 && this.policy().mode === 'enforce'
-        ? await this.headOfLineDecision(queueKey(request))
-        : await this.check(request, label)
+    const decision = await this.decide(request, label)
     if (decision.decision === 'admit') {
       return this.reserve(request)
     }
@@ -198,34 +195,17 @@ export class CapacityGate {
   /** Re-evaluates queue heads now; called on a timer and whenever a reservation is released. */
   async drain(): Promise<void> {
     if (this.draining) {
+      // A release mid-drain may free a lane this pass already looked at.
+      this.drainAgain = true
       return
     }
     this.draining = true
     let admitted = false
     try {
-      for (const key of QUEUE_KEYS) {
-        for (;;) {
-          const head = this.queues[key][0]
-          if (!head) {
-            break
-          }
-          const decision = await this.check(head.request, head.label)
-          if (decision.decision === 'queue') {
-            head.reason = decision.reason
-            break
-          }
-          this.queues[key].shift()
-          console.info(
-            `[capacity] admitted queued ${key} "${head.label}" after ${Math.round(
-              (Date.now() - head.enqueuedAt) / 1000
-            )}s`
-          )
-          head.start()
-          admitted = true
-          // Starting reserves a slot; the next head sees it.
-          this.resources.invalidate()
-        }
-      }
+      do {
+        this.drainAgain = false
+        admitted = (await this.drainOnce()) || admitted
+      } while (this.drainAgain)
     } finally {
       this.draining = false
       this.retryMs = admitted ? RETRY_MIN_MS : Math.min(this.retryMs * 2, RETRY_MAX_MS)
@@ -233,17 +213,60 @@ export class CapacityGate {
     }
   }
 
+  private async drainOnce(): Promise<boolean> {
+    let admitted = false
+    for (const key of QUEUE_KEYS) {
+      for (;;) {
+        const head = this.queues[key][0]
+        if (!head) {
+          break
+        }
+        const decision = await this.check(head.request, head.label)
+        if (decision.decision === 'queue') {
+          head.reason = decision.reason
+          break
+        }
+        this.queues[key].shift()
+        console.info(
+          `[capacity] admitted queued ${key} "${head.label}" after ${Math.round(
+            (Date.now() - head.enqueuedAt) / 1000
+          )}s`
+        )
+        // Starting reserves a slot synchronously; the next head sees it.
+        head.start()
+        admitted = true
+      }
+    }
+    return admitted
+  }
+
   dispose(): void {
     clearTimeout(this.timer ?? undefined)
     this.timer = null
   }
 
-  private async headOfLineDecision(key: QueueKey): Promise<CapacityDecision> {
-    await this.drain()
-    const head = this.queues[key][0]
-    return head
-      ? { decision: 'queue', reason: head.reason, warnings: [] }
-      : { decision: 'admit', warnings: [] }
+  /** Earlier waiters in this lane go first; the reason names this request's own limit if any. */
+  private async decide(request: QueuedRequest, label: string): Promise<CapacityDecision> {
+    const key = queueKey(request)
+    if (this.queues[key].length > 0 && this.policy().mode === 'enforce') {
+      await this.drain()
+    }
+    const own = await this.check(request, label)
+    const head = this.policy().mode === 'enforce' ? this.queues[key][0] : undefined
+    if (!head) {
+      return own
+    }
+    return {
+      decision: 'queue',
+      reason: own.decision === 'queue' ? own.reason : head.reason,
+      warnings: []
+    }
+  }
+
+  private afterProbe(): void {
+    if (QUEUE_KEYS.some((key) => this.queues[key].length > 0)) {
+      void this.drain()
+    }
   }
 
   private enqueue(
@@ -269,20 +292,13 @@ export class CapacityGate {
     return entry
   }
 
-  private receipt(entry: Entry): CapacityQueuedReceipt {
-    const position = this.queues[queueKey(entry.request)].indexOf(entry) + 1
-    return {
-      status: 'queued',
-      queue: { id: entry.id, position, kind: entry.request.kind },
-      reason: entry.reason,
-      message: `queued: ${entry.reason.message}. It starts automatically when capacity frees (position ${position}); nothing was started yet.`
-    }
-  }
-
-  private async runReserved<T>(request: Entry['request'], start: () => Promise<T>): Promise<T> {
+  private async runReserved<T>(
+    request: Entry['request'],
+    start: (counted: () => void) => Promise<T>
+  ): Promise<T> {
     const release = this.reserve(request)
     try {
-      return await start()
+      return await start(release)
     } finally {
       release()
     }
@@ -298,7 +314,8 @@ export class CapacityGate {
       }
       released = true
       this.reserved[request.kind][lane] -= 1
-      this.scans = null
+      // A start or finish changes sessions and worktrees; re-probe in the background.
+      void this.refresh()
       void this.drain()
     }
   }
@@ -306,25 +323,15 @@ export class CapacityGate {
   private syncTimer(): void {
     const waiting = QUEUE_KEYS.some((key) => this.queues[key].length > 0)
     if (waiting && !this.timer) {
+      // Re-probing drains when it lands (afterProbe).
       this.timer = setTimeout(() => {
         this.timer = null
-        void this.drain()
+        void this.refresh()
       }, this.retryMs)
       this.timer.unref?.()
     } else if (!waiting && this.timer) {
       this.dispose()
     }
-  }
-
-  private readScans(policy: CapacityPolicy) {
-    if (!this.scans || Date.now() - this.scans.at > SCAN_TTL_MS) {
-      const value = Promise.all([
-        this.host.sessions(policy.idleSessionMinutes).catch(() => undefined),
-        this.host.liveWorktrees().catch(() => undefined)
-      ]).then(([sessions, worktrees]) => ({ sessions, worktrees }))
-      this.scans = { at: Date.now(), value }
-    }
-    return this.scans.value
   }
 }
 

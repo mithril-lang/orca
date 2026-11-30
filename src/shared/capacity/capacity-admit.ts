@@ -57,24 +57,23 @@ function checksFor(
   snapshot: HostSnapshot,
   request: CapacityRequest
 ): Check[] {
-  const disk: Check[] = [
-    {
-      limit: 'internal_disk',
-      current: snapshot.freeDiskGb?.internal,
-      max: policy.minInternalFreeGb,
-      unit: 'gb',
-      floor: true,
-      failClosedWhenMissing: true
-    },
-    {
-      limit: 'worktree_volume',
-      current: snapshot.worktreeVolumeFreePct,
-      max: policy.minWorktreeVolumeFreePct,
-      unit: 'pct',
-      floor: true,
-      failClosedWhenMissing: true
-    }
-  ]
+  const internalDisk: Check = {
+    limit: 'internal_disk',
+    current: snapshot.freeDiskGb?.internal,
+    max: policy.minInternalFreeGb,
+    unit: 'gb',
+    floor: true,
+    failClosedWhenMissing: true
+  }
+  // Only a new worktree lands on the worktree volume.
+  const worktreeVolume: Check = {
+    limit: 'worktree_volume',
+    current: snapshot.worktreeVolumeFreePct,
+    max: policy.minWorktreeVolumeFreePct,
+    unit: 'pct',
+    floor: true,
+    failClosedWhenMissing: true
+  }
   const headroom: Check = {
     limit: 'memory_headroom',
     current: snapshot.memoryHeadroomGb,
@@ -83,7 +82,7 @@ function checksFor(
     floor: true
   }
   if (request.kind === 'worktree') {
-    return [liveWorktrees(policy, snapshot), ...disk]
+    return [liveWorktrees(policy, snapshot), internalDisk, worktreeVolume]
   }
   if (request.kind === 'bot_turn') {
     return [
@@ -118,8 +117,8 @@ function checksFor(
       unit: 'count'
     },
     liveSessions(policy, snapshot),
-    ...(request.createsWorktree ? [liveWorktrees(policy, snapshot)] : []),
-    ...disk,
+    ...(request.createsWorktree ? [liveWorktrees(policy, snapshot), worktreeVolume] : []),
+    internalDisk,
     {
       limit: 'swap',
       current: snapshot.swapUsedGb,

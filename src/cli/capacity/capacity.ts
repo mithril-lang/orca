@@ -43,6 +43,8 @@ type CapacityStatus = {
     reason: { message: string }
   }[]
   observed?: { at: number; kind: string; label: string; reason: { message: string } }[]
+  failed?: { at: number; id: string; kind: string; label: string; error: string }[]
+  probeAgeMs?: number | null
   killSwitch: { env: string; active: boolean }
 }
 
@@ -102,6 +104,7 @@ export function formatCapacityStatus(status: CapacityStatus): string {
     `  worktree volume  ${n(s.worktreeVolumeFreePct, 1)}% free at ${p.worktreeVolumePath ?? 'unknown'} (min ${limit(p.minWorktreeVolumeFreePct, '%')})`,
     `  swap used        ${n(s.swapUsedGb, 1)}GB (max ${limit(p.maxSwapUsedGb, 'GB')})`,
     `  memory headroom  ${n(s.memoryHeadroomGb, 1)}GB (min ${limit(p.minMemoryHeadroomGb, 'GB')}, build/test ${limit(p.minBuildTestMemoryHeadroomGb, 'GB')})`,
+    `Host probes: ${status.probeAgeMs == null ? 'not read yet (unknown)' : `${Math.round(status.probeAgeMs / 1000)}s old`}`,
     p.mode === 'enforce' ? 'Next request would be:' : 'Enforce would decide:',
     ...Object.entries(status.decisions).map(
       ([name, decision]) => `  ${name.padEnd(20)} ${decision}`
@@ -117,6 +120,16 @@ export function formatCapacityStatus(status: CapacityStatus): string {
           (entry) =>
             `  ${new Date(entry.at).toISOString()} ${entry.kind} ${entry.label} — ${entry.reason.message}`
         )
+    )
+  }
+  const failed = status.failed ?? []
+  if (failed.length > 0) {
+    lines.push(
+      'Queued starts that failed once they ran:',
+      ...failed.map(
+        (entry) =>
+          `  ${new Date(entry.at).toISOString()} ${entry.kind} ${entry.label} (${entry.id}) — ${entry.error}`
+      )
     )
   }
   if (status.queue.length > 0) {

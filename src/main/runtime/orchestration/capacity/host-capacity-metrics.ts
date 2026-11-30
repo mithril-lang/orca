@@ -10,16 +10,18 @@ export type HostResourceMetrics = Pick<
   'freeDiskGb' | 'worktreeVolumeFreePct' | 'swapUsedGb' | 'memoryHeadroomGb' | 'cpuThrottledPct'
 >
 
-/** Every reader is best effort: an unreadable metric stays undefined and admit() decides. */
+/** Every reader is best effort and time-boxed: an unreadable or hung metric stays undefined. */
 export async function readHostResourceMetrics(input: {
   platform: NodeJS.Platform
   worktreeVolumePath: string | null
-  readMemory: boolean
+  timeoutMs: number
 }): Promise<HostResourceMetrics> {
   const [internal, worktreeVolume, memory] = await Promise.all([
-    readVolume(internalVolumeRoot(input.platform)),
-    input.worktreeVolumePath ? readVolume(input.worktreeVolumePath) : Promise.resolve(undefined),
-    input.readMemory ? readMemoryPressure(input.platform) : Promise.resolve({})
+    withTimeout(readVolume(internalVolumeRoot(input.platform)), input.timeoutMs),
+    input.worktreeVolumePath
+      ? withTimeout(readNearestVolume(input.worktreeVolumePath), input.timeoutMs)
+      : undefined,
+    withTimeout(readMemoryPressure(input.platform), input.timeoutMs)
   ])
   return {
     freeDiskGb: {
@@ -31,26 +33,22 @@ export async function readHostResourceMetrics(input: {
   }
 }
 
-const RESOURCE_TTL_MS = 5_000
-
-/** Admissions in a burst share one OS read; a started admission invalidates it. */
-export class HostResourceMetricsCache {
-  private cached: { at: number; key: string | null; value: Promise<HostResourceMetrics> } | null =
-    null
-
-  read(platform: NodeJS.Platform, worktreeVolumePath: string | null): Promise<HostResourceMetrics> {
-    const cached = this.cached
-    if (cached && cached.key === worktreeVolumePath && Date.now() - cached.at <= RESOURCE_TTL_MS) {
-      return cached.value
-    }
-    const value = readHostResourceMetrics({ platform, worktreeVolumePath, readMemory: true })
-    this.cached = { at: Date.now(), key: worktreeVolumePath, value }
-    return value
-  }
-
-  invalidate(): void {
-    this.cached = null
-  }
+/** Resolves undefined once `ms` passes; the late result, or failure, is dropped. */
+export function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | undefined> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => resolve(undefined), ms)
+    timer.unref?.()
+    work.then(
+      (value) => {
+        clearTimeout(timer)
+        resolve(value)
+      },
+      () => {
+        clearTimeout(timer)
+        resolve(undefined)
+      }
+    )
+  })
 }
 
 function internalVolumeRoot(platform: NodeJS.Platform): string {
@@ -59,6 +57,18 @@ function internalVolumeRoot(platform: NodeJS.Platform): string {
     return path.win32.parse(anchor).root || `${anchor}\\`
   }
   return '/'
+}
+
+/** A worktree root that does not exist yet lives on its nearest existing ancestor's volume. */
+export async function readNearestVolume(
+  target: string
+): Promise<{ freeGb: number; freePct: number } | null> {
+  for (let current = path.resolve(target); ; current = path.dirname(current)) {
+    const volume = await readVolume(current)
+    if (volume || path.dirname(current) === current) {
+      return volume
+    }
+  }
 }
 
 async function readVolume(target: string): Promise<{ freeGb: number; freePct: number } | null> {

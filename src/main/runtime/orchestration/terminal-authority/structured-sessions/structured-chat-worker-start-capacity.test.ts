@@ -40,7 +40,7 @@ function atWorkerLimit(mode: 'observe' | 'enforce') {
   const gate = capacityGateFor(runtime)
   const state = { activeNormal: 6 }
   vi.spyOn(gate, 'policy').mockReturnValue({ ...defaultCapacityPolicy('local-mac'), mode })
-  vi.spyOn(gate, 'snapshot').mockImplementation(async (): Promise<HostSnapshot> => ({
+  vi.spyOn(gate, 'snapshot').mockImplementation((): HostSnapshot => ({
     activeWorkers: { normal: state.activeNormal, build_test: 0 },
     activeBotTurns: 0,
     liveSessions: 2,
@@ -102,7 +102,7 @@ describe('worker-start capacity admission', () => {
 
     expect(await started).toMatchObject({ state: 'ready' })
     expect(gate.queueView()).toEqual([])
-    expect(gate.observationView()).toEqual([
+    expect(gate.records.observations()).toEqual([
       expect.objectContaining({
         kind: 'worker',
         reason: expect.objectContaining({ limit: 'workers', current: 6, max: 6 })

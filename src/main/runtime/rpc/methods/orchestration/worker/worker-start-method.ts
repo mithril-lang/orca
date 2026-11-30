@@ -106,7 +106,7 @@ export async function startWorker(
     await stopHelperAfterStart(runtime, receipt, orchestrationMutation)
     return withRun(receipt && typeof receipt === 'object' ? { ...receipt, mode } : receipt)
   }
-  const start = async (queued: boolean): Promise<unknown> => {
+  const start = async (queued: boolean, counted: () => void): Promise<unknown> => {
     // The queued receipt already answered this request ID; the later start is a new mutation.
     const mutation = queued ? undefined : orchestrationMutation
     const receipt = await startLocalWorker({
@@ -121,7 +121,8 @@ export async function startWorker(
       orchestrationMutation: mutation,
       mode,
       helperCreator,
-      followUp
+      followUp,
+      onDispatchCreated: counted
     })
     await stopHelperAfterStart(runtime, receipt, mutation)
     const started = withRun(withWorkerStartNext(receipt))

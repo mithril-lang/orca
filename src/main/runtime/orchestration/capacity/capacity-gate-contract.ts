@@ -50,10 +50,27 @@ export type CapacityObservation = {
   reason: CapacityReason
 }
 
+export type CapacityFailure = {
+  at: number
+  id: string
+  kind: QueuedKind
+  label: string
+  error: string
+}
+
 export type QueueKey = 'worker:normal' | 'worker:build_test' | 'bot_turn'
 
 export const QUEUE_KEYS: readonly QueueKey[] = ['worker:normal', 'worker:build_test', 'bot_turn']
 
 export function queueKey(request: QueuedRequest): QueueKey {
   return request.kind === 'worker' ? `worker:${request.lane}` : 'bot_turn'
+}
+
+export function queuedReceipt(entry: QueuedEntry, position: number): CapacityQueuedReceipt {
+  return {
+    status: 'queued',
+    queue: { id: entry.id, position, kind: entry.request.kind },
+    reason: entry.reason,
+    message: `queued: ${entry.reason.message}. It starts automatically when capacity frees (position ${position}); nothing was started yet.`
+  }
 }
