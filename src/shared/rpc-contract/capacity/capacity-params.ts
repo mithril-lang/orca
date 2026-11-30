@@ -10,7 +10,7 @@ export const CapacityUpdate = z
     reset: z.boolean().optional(),
     enabled: z.boolean().optional(),
     profile: z.enum(['auto', 'local-mac', 'vke', 'generic']).optional(),
-    vkePlan: z.enum(VKE_PLANS as [string, ...string[]]).optional(),
+    vkePlan: z.enum(VKE_PLANS).optional(),
     worktreeVolumePath: z.string().min(1).optional(),
     overrides: z
       .object({

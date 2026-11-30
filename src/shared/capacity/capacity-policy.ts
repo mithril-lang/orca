@@ -6,16 +6,7 @@ export const CAPACITY_LANES: readonly CapacityLane[] = ['normal', 'build_test']
 
 export type CapacityHostProfile = 'local-mac' | 'vke' | 'generic'
 
-export type VkePlan =
-  | 'vc2-4c-8gb'
-  | 'vc2-6c-16gb'
-  | 'vc2-8c-32gb'
-  | 'vc2-16c-64gb'
-  | 'vc2-24c-96gb'
-  | 'vhp-12c-24gb-amd'
-  | 'vhf-8c-32gb'
-
-export const VKE_PLANS: readonly VkePlan[] = [
+export const VKE_PLANS = [
   'vc2-4c-8gb',
   'vc2-6c-16gb',
   'vc2-8c-32gb',
@@ -23,7 +14,9 @@ export const VKE_PLANS: readonly VkePlan[] = [
   'vc2-24c-96gb',
   'vhp-12c-24gb-amd',
   'vhf-8c-32gb'
-]
+] as const
+
+export type VkePlan = (typeof VKE_PLANS)[number]
 
 /** Null disables a limit. Every value is per host; there is no fleet-wide aggregate. */
 export type CapacityLimits = {
@@ -194,7 +187,7 @@ export function defaultCapacityPolicy(
 }
 
 export function isVkePlan(value: unknown): value is VkePlan {
-  return typeof value === 'string' && (VKE_PLANS as readonly string[]).includes(value)
+  return VKE_PLANS.some((plan) => plan === value)
 }
 
 export function resolveCapacityHostProfile(input: {

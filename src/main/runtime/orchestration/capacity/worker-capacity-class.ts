@@ -5,7 +5,7 @@ export function capacityClassFromStartOptions(startOptions: unknown): CapacityLa
   if (!startOptions || typeof startOptions !== 'object' || Array.isArray(startOptions)) {
     return 'normal'
   }
-  const value = (startOptions as Record<string, unknown>).capacityClass
+  const value = 'capacityClass' in startOptions ? startOptions.capacityClass : undefined
   if (value === undefined) {
     return 'normal'
   }

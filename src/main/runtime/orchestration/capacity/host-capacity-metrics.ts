@@ -1,9 +1,9 @@
 import { readFile, statfs } from 'node:fs/promises'
 import path from 'node:path'
-import { parseMacHangPressure } from '../../../hang-watchdog/hang-incident-snapshot'
 import type { HostSnapshot } from '../../../../shared/capacity/capacity-policy'
 
 const GB = 1024 ** 3
+const SWAP_UNIT_GB: Record<string, number> = { K: 1024 ** -2, M: 1024 ** -1, G: 1, T: 1024 }
 
 export type HostResourceMetrics = Pick<
   HostSnapshot,
@@ -74,8 +74,10 @@ async function readMacSwap(): Promise<Pick<HostSnapshot, 'swapUsedGb'>> {
       timeoutMs: 2_000,
       maxOutputBytes: 4 * 1024
     })
-    const usedMb = parseMacHangPressure(result.stdout, '').systemMemorySwapUsedMB
-    return usedMb === null ? {} : { swapUsedGb: usedMb / 1024 }
+    // `vm.swapusage: total = 8192.00M  used = 7065.25M  free = ...`
+    const match = /\bused = ([\d.]+)([KMGT])\b/.exec(result.stdout)
+    const perGb = match ? SWAP_UNIT_GB[match[2]!] : undefined
+    return match && perGb !== undefined ? { swapUsedGb: Number(match[1]) * perGb } : {}
   } catch {
     return {}
   }

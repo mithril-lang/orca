@@ -3,6 +3,7 @@ import type { CapacityLane } from '../../../../../shared/capacity/capacity-polic
 
 /** Workers running on this host: live Dispatches, minus those placed on a paired server. */
 export function readActiveWorkerCapacity(this: OrchestrationDb): Record<CapacityLane, number> {
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: the query selects exactly capacity_class (CHECK-constrained lane) and COUNT(*).
   const rows = this.db
     .prepare(
       `SELECT dc.capacity_class AS capacity_class, COUNT(*) AS count
