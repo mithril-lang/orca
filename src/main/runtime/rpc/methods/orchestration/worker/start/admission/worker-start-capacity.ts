@@ -18,10 +18,12 @@ export async function admitLocalWorkerStart(input: {
   existingTask?: TaskRow
   exempt: boolean
   peerCaller: boolean
-  start: () => Promise<unknown>
+  start: (queued: boolean) => Promise<unknown>
+  /** Runs once when the start is queued, before its receipt returns. */
+  onQueued: () => void
 }): Promise<unknown> {
   if (input.exempt) {
-    return input.start()
+    return input.start(false)
   }
   const { params } = input
   const request: Extract<CapacityRequest, { kind: 'worker' }> = {
@@ -43,7 +45,11 @@ export async function admitLocalWorkerStart(input: {
       { effectsApplied: false, capacity: result.refused }
     )
   }
-  return 'started' in result ? result.started : result.queued
+  if ('started' in result) {
+    return result.started
+  }
+  input.onQueued()
+  return result.queued
 }
 
 function workerLabel(params: WorkerStartCapacityParams, task?: TaskRow): string {

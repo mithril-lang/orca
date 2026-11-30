@@ -112,7 +112,8 @@ export class CapacityGate {
   async admitOrQueue<T>(input: {
     request: QueuedRequest
     label: string
-    start: () => Promise<T>
+    /** `queued` is true when this runs later from the queue, after the caller got its receipt. */
+    start: (queued: boolean) => Promise<T>
     /** False refuses instead of queueing, for callers that cannot take a queued receipt. */
     queueWhenFull?: boolean
   }): Promise<{ started: T } | { queued: CapacityQueuedReceipt } | { refused: CapacityReason }> {
@@ -122,13 +123,13 @@ export class CapacityGate {
         ? await this.headOfLineDecision(kind)
         : await this.check(input.request)
     if (decision.decision === 'admit') {
-      return { started: await this.runReserved(input.request, input.start) }
+      return { started: await this.runReserved(input.request, () => input.start(false)) }
     }
     if (input.queueWhenFull === false) {
       return { refused: decision.reason }
     }
     const entry = this.enqueue(input.request, input.label, decision.reason, () => {
-      void this.runReserved(input.request, input.start).catch((error: unknown) =>
+      void this.runReserved(input.request, () => input.start(true)).catch((error: unknown) =>
         console.error(`[capacity] queued ${kind} "${input.label}" failed to start`, error)
       )
     })

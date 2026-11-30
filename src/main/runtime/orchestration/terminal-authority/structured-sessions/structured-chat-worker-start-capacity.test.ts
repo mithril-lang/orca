@@ -1,6 +1,6 @@
 // worker-start at the host's worker limit is queued, not refused, and starts once a slot frees.
 
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { formatOrcaSessionAddress } from '../../../../../shared/agent-session/identity/orca-session-address'
 import { testOrcaSessionId } from '../../../../../shared/agent-session/identity/orca-session-address-test-fixture'
 import {
@@ -19,8 +19,22 @@ import {
   runtime,
   settleTurn
 } from './structured-chat-coordinator-mail-rig.test-fixture'
+import type { placeWorkerAgent } from '../../../rpc/methods/orchestration/worker/start/placement/worker-start-agent-placement'
 
 const WORKER = formatOrcaSessionAddress(testOrcaSessionId(PEER_CHAT))
+
+type WorkspaceLookup = {
+  showManagedTerminalWorkspace: (
+    ...args: Parameters<typeof runtime.showManagedTerminalWorkspace>
+  ) => Promise<Awaited<ReturnType<typeof placeWorkerAgent>>['worktree']>
+}
+
+beforeEach(() => {
+  vi.spyOn<WorkspaceLookup, 'showManagedTerminalWorkspace'>(
+    runtime,
+    'showManagedTerminalWorkspace'
+  ).mockImplementation(async (selector) => ({ id: selector.replace(/^id:/, ''), repoId: 'repo' }))
+})
 
 describe('worker-start capacity admission', () => {
   it('queues a start at 6/6 workers and starts it when a slot frees', async () => {

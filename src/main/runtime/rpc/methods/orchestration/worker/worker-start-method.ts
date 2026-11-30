@@ -106,7 +106,9 @@ export async function startWorker(
     await stopHelperAfterStart(runtime, receipt, orchestrationMutation)
     return withRun(receipt && typeof receipt === 'object' ? { ...receipt, mode } : receipt)
   }
-  const start = async (): Promise<unknown> => {
+  const start = async (queued: boolean): Promise<unknown> => {
+    // The queued receipt already answered this request ID; the later start is a new mutation.
+    const mutation = queued ? undefined : orchestrationMutation
     const receipt = await startLocalWorker({
       params: { ...params, timeoutMs: resolveWorkerStartReadinessTimeoutMs(params.timeoutMs) },
       runtime,
@@ -116,12 +118,12 @@ export async function startWorker(
       coordinator,
       callerSession: orchestrationCaller,
       existingTask,
-      orchestrationMutation,
+      orchestrationMutation: mutation,
       mode,
       helperCreator,
       followUp
     })
-    await stopHelperAfterStart(runtime, receipt, orchestrationMutation)
+    await stopHelperAfterStart(runtime, receipt, mutation)
     const started = withRun(withWorkerStartNext(receipt))
     return checked && started && typeof started === 'object'
       ? { ...started, linkedItem: checked.linkedItem }
@@ -134,7 +136,13 @@ export async function startWorker(
     // A follow-up continues work that already held a slot; it is never queued behind new work.
     exempt: Boolean(followUp),
     peerCaller: orchestrationCaller?.kind === 'peer',
-    start
+    start,
+    // worker-start receipts are written with the Dispatch; a queued start has none yet.
+    onQueued: () => {
+      if (orchestrationMutation) {
+        db.beginMutationReceipt(orchestrationMutation)
+      }
+    }
   })
 }
 
