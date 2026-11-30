@@ -14,7 +14,9 @@ function hostGate(input: {
   settings?: CapacityAdmissionSettings
   workers?: { normal: number }
   sessions?: CapacityGateHost['sessions']
+  worktrees?: CapacityGateHost['liveWorktrees']
   probeTimeoutMs?: number
+  env?: NodeJS.ProcessEnv
 }): CapacityGate {
   return new CapacityGate(
     {
@@ -28,10 +30,10 @@ function hostGate(input: {
       activeWorkers: () => ({ normal: input.workers?.normal ?? 0, build_test: 0 }),
       activeBotTurns: () => 0,
       sessions: input.sessions ?? (async () => ({ live: 0, idle: 0 })),
-      liveWorktrees: async () => 0
+      liveWorktrees: input.worktrees ?? (async () => 0)
     },
     'linux',
-    {},
+    input.env ?? {},
     { probeTimeoutMs: input.probeTimeoutMs ?? 60_000 }
   )
 }
@@ -179,5 +181,74 @@ describe('CapacityGate enforce bookkeeping', () => {
 
     expect(start).toHaveBeenCalledTimes(1)
     gate.dispose()
+  })
+})
+
+describe('CapacityGate probe load', () => {
+  it('never starts a second scan while one hangs, across several refreshes', async () => {
+    const worktrees = vi.fn(never<number>)
+    const gate = hostGate({ worktrees, probeTimeoutMs: 20 })
+
+    for (let index = 0; index < 5; index += 1) {
+      await gate.refresh()
+    }
+
+    expect(worktrees).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the last good value when a later probe times out', async () => {
+    let answer: () => Promise<number> = async () => 3
+    const gate = hostGate({ worktrees: () => answer(), probeTimeoutMs: 20 })
+    await gate.refresh()
+
+    answer = never
+    await gate.refresh()
+
+    expect(gate.snapshot().liveWorktrees).toBe(3)
+  })
+
+  it('keeps metrics that do not depend on the policy when the policy changes', async () => {
+    const settings: CapacityAdmissionSettings = { overrides: { minInternalFreeGb: 0.001 } }
+    const gate = new CapacityGate(
+      {
+        settings: () => ({ capacityAdmission: settings }),
+        activeWorkers: () => ({ normal: 0, build_test: 0 }),
+        activeBotTurns: () => 0,
+        sessions: never,
+        liveWorktrees: async () => 7
+      },
+      'linux',
+      {},
+      { probeTimeoutMs: 20 }
+    )
+    await gate.refresh()
+
+    settings.overrides = { minInternalFreeGb: 0.001, idleSessionMinutes: 5 }
+
+    expect(gate.snapshot().liveWorktrees).toBe(7)
+  })
+
+  it.each([
+    ['mode off', { settings: { mode: 'off' } }],
+    ['ORCA_CAPACITY_ADMISSION=off', { env: { ORCA_CAPACITY_ADMISSION: 'off' } }]
+  ] as const)('does not probe the host with %s', async (_name, options) => {
+    const sessions = vi.fn(async () => ({ live: 0, idle: 0 }))
+    const worktrees = vi.fn(async () => 0)
+    const gate = hostGate({ ...options, sessions, worktrees })
+
+    const started = await gate.admitOrQueue({
+      request: NORMAL_WORKER,
+      label: 'w',
+      start: async (_queued, counted) => {
+        counted()
+        return 'started'
+      }
+    })
+    gate.snapshot()
+    await gate.refresh()
+
+    expect(started).toEqual({ started: 'started' })
+    expect(sessions).not.toHaveBeenCalled()
+    expect(worktrees).not.toHaveBeenCalled()
   })
 })

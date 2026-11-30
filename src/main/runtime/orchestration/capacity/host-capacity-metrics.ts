@@ -10,18 +10,22 @@ export type HostResourceMetrics = Pick<
   'freeDiskGb' | 'worktreeVolumeFreePct' | 'swapUsedGb' | 'memoryHeadroomGb' | 'cpuThrottledPct'
 >
 
-/** Every reader is best effort and time-boxed: an unreadable or hung metric stays undefined. */
+/** Runs `start` unless a call under `name` is still in flight, which it reuses; time-boxed. */
+export type ProbeOnce = <T>(name: string, start: () => Promise<T>) => Promise<T | undefined>
+
+/** Every reader is best effort: an unreadable or hung metric stays undefined. */
 export async function readHostResourceMetrics(input: {
   platform: NodeJS.Platform
   worktreeVolumePath: string | null
-  timeoutMs: number
+  once: ProbeOnce
 }): Promise<HostResourceMetrics> {
+  const { once, worktreeVolumePath } = input
   const [internal, worktreeVolume, memory] = await Promise.all([
-    withTimeout(readVolume(internalVolumeRoot(input.platform)), input.timeoutMs),
-    input.worktreeVolumePath
-      ? withTimeout(readNearestVolume(input.worktreeVolumePath), input.timeoutMs)
+    once('internal-disk', () => readVolume(internalVolumeRoot(input.platform))),
+    worktreeVolumePath
+      ? once(`worktree-volume:${worktreeVolumePath}`, () => readNearestVolume(worktreeVolumePath))
       : undefined,
-    withTimeout(readMemoryPressure(input.platform), input.timeoutMs)
+    once('memory', () => readMemoryPressure(input.platform))
   ])
   return {
     freeDiskGb: {

@@ -10,7 +10,7 @@ import {
   type HostSnapshot
 } from '../../../../shared/capacity/capacity-policy'
 import { HostProbeCache, type ProbeCacheTiming } from './host-probe-cache'
-import { probeHostMetrics, probeKey } from './host-probe'
+import { ProbeFlights, probeHostMetrics, probeKey } from './host-probe'
 import { CapacityGateRecords } from './capacity-gate-records'
 import type {
   CapacityGateHost,
@@ -52,7 +52,8 @@ export class CapacityGate {
   private draining = false
   private drainAgain = false
   private readonly probes: HostProbeCache
-  private readonly probeTimeoutMs: number
+  /** One in-flight call per metric source. */
+  readonly flights: ProbeFlights
 
   constructor(
     private readonly host: CapacityGateHost,
@@ -60,9 +61,10 @@ export class CapacityGate {
     private readonly env: NodeJS.ProcessEnv = process.env,
     options: { timing?: ProbeCacheTiming; probeTimeoutMs?: number } = {}
   ) {
-    this.probeTimeoutMs = options.probeTimeoutMs ?? PROBE_TIMEOUT_MS
+    const flights = new ProbeFlights(options.probeTimeoutMs ?? PROBE_TIMEOUT_MS)
+    this.flights = flights
     this.probes = new HostProbeCache(
-      (key) => probeHostMetrics({ host, platform, key, timeoutMs: this.probeTimeoutMs }),
+      (key) => probeHostMetrics({ host, platform, key, flights }),
       () => this.afterProbe(),
       options.timing
     )
@@ -88,7 +90,8 @@ export class CapacityGate {
 
   /** Live counts plus the cached probe result; missing or stale probes read as unknown. */
   snapshot(policy = this.policy()): HostSnapshot {
-    const probed = this.probes.read(probeKey(policy)) ?? {}
+    // Off means no probing at all, not even to show a status.
+    const probed = policy.mode === 'off' ? {} : (this.probes.read(probeKey(policy)) ?? {})
     const workers = safely(() => this.host.activeWorkers())
     const botTurns = safely(() => this.host.activeBotTurns())
     const reservedWorkers = this.reserved.worker
@@ -109,7 +112,7 @@ export class CapacityGate {
 
   /** Re-probes the host now; bounded by the per-probe timeouts. */
   refresh(policy = this.policy()): Promise<void> {
-    return this.probes.refresh(probeKey(policy))
+    return policy.mode === 'off' ? Promise.resolve() : this.probes.refresh(probeKey(policy))
   }
 
   probeAgeMs(policy = this.policy()): number | null {
