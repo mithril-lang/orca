@@ -302,6 +302,7 @@ import {
 } from './browser/browser-params'
 import { ScreencastAck, ScreencastUnsubscribe } from './browser/browser-screencast-params'
 import { BrowserOpenUrlParams, BrowserTabCreateParams } from './browser/browser-tab-create-params'
+import { CapacityUpdate } from './capacity/capacity-params'
 import {
   ClientEventsSubscribeParams,
   ClientEventsUnsubscribeParams
@@ -1436,6 +1437,8 @@ export const RPC_PARAMS_BY_METHOD = {
   'browser.viewport': Viewport,
   'browser.wait': Wait,
   'browser.zoom': PageZoom,
+  'capacity.status': null,
+  'capacity.update': CapacityUpdate,
   'clipboard.abortImageUpload': AbortImageUpload,
   'clipboard.appendImageUploadChunk': AppendImageUploadChunk,
   'clipboard.commitImageUpload': CommitImageUpload,

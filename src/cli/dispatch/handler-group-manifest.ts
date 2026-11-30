@@ -98,6 +98,11 @@ export const HANDLER_GROUPS: readonly HandlerGroup[] = [
   },
   ...WORKTREE_HANDLER_GROUPS,
   {
+    name: 'capacity',
+    keys: ['capacity status', 'capacity set'],
+    load: async () => (await import('../capacity/capacity.js')).CAPACITY_HANDLERS
+  },
+  {
     name: 'file',
     keys: ['file open', 'file diff', 'file open-changed'],
     load: async () => (await import('../files/file.js')).FILE_HANDLERS

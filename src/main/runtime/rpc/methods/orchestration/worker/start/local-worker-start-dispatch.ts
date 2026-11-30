@@ -62,6 +62,7 @@ export function createLocalWorkerStartDispatch(
         )
       : launchReceipt,
     timeoutMs: params.timeoutMs ?? 60_000,
+    capacityClass: params.capacityClass ?? 'normal',
     setup: createsWorktree ? (params.setup ?? 'run') : 'not_applicable',
     setupSource: createsWorktree
       ? params.setup

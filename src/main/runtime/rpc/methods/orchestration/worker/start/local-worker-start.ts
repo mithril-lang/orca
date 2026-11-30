@@ -59,6 +59,8 @@ export async function startLocalWorker(args: {
   /** Set when a worker starts its own helper; the helper reports to this Dispatch. */
   helperCreator?: DispatchContextRow
   followUp?: WorkerFollowUp
+  /** Its Dispatch row now counts the worker; capacity admission stops reserving its slot. */
+  onDispatchCreated?: () => void
 }): Promise<unknown> {
   const { runtime, db, coordinator, callerSession, orchestrationMutation } = args
   const recordStart = prepareWorkerStartCard(runtime, callerSession)
@@ -144,6 +146,7 @@ export async function startLocalWorker(args: {
     agent,
     launchReceipt: launch.receipt
   })
+  args.onDispatchCreated?.()
   releaseRetriedWorkerTerminal(runtime, db, params)
   const effects: WorkerEffect[] = []
   const task = started.task

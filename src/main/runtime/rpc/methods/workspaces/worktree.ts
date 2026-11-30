@@ -41,6 +41,7 @@ import { WORKTREE_SLEEP_METHOD } from './worktree-sleep-method'
 import { WORKSPACE_CLEANUP_SCAN_METHOD } from './workspace-cleanup-scan-method'
 import { WORKTREE_SET_METHOD } from './worktree-set-method'
 import { runApprovedCreatedWorktreeSetup } from '../../../workspaces/creation/created-worktree-approved-setup'
+import { showRepoWithinCapacity } from '../../../orchestration/capacity/worktree-create-capacity'
 
 export const WORKTREE_METHODS = [
   ...WORKTREE_CATALOG_METHODS,
@@ -124,7 +125,7 @@ export const WORKTREE_METHODS = [
       // Mobile retries after migration share clientMutationId; return the same pending/created worktree. Desktop/CLI without keys run plainly.
       context.runtime.dedupeWorktreeCreate(params, params.clientMutationId, async () => {
         const { runtime } = context
-        const repo = await runtime.showRepo(worktreeCreateRepoSelector(params))
+        const repo = await showRepoWithinCapacity(runtime, worktreeCreateRepoSelector(params))
         const automationProvenance =
           resolveAutomationWorkspaceProvenance({
             authority: runtime,

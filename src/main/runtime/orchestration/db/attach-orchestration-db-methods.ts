@@ -53,6 +53,7 @@ import { attachSchemaMigrate } from './schema/migrate'
 import { attachSchemaColumnProbes } from './schema/schema-column-probes'
 import { attachTaskStore } from './tasks/task-store'
 import { attachTaskStatusTransition } from './tasks/task-status-transition'
+import { attachWorkerCapacityAdmission } from './tasks/worker-capacity-admission'
 import { attachWorkerDispatchAbandon } from './worker-dispatch/worker-dispatch-abandon'
 import { attachWorkerDispatchAuthority } from './worker-dispatch/worker-dispatch-authority'
 import { attachWorkerDispatchOutcome } from './worker-dispatch/worker-dispatch-outcome'
@@ -107,6 +108,7 @@ export function attachOrchestrationDbMethods(ctor: { prototype: object }): void 
   attachQuestionThreads(ctor)
   attachTaskStore(ctor)
   attachTaskStatusTransition(ctor)
+  attachWorkerCapacityAdmission(ctor)
   attachWorkerDispatchStart(ctor)
   attachWorkerDispatchStage(ctor)
   attachWorkerDispatchAuthority(ctor)

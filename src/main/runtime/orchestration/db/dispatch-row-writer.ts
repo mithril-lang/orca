@@ -2,6 +2,7 @@ import type Database from '../../../sqlite/sync-database'
 import { DISPATCH_PANE_KEY_MATCH_SUFFIX_SQL } from './pane-key-match'
 import type { OrcaSessionId } from '../../../../shared/agent-session/identity/orca-session-address'
 import type { DispatchCreatorTurnSource } from './dispatch-depth'
+import type { CapacityLane } from '../../../../shared/capacity/capacity-policy'
 
 /** Centralize live-worker inserts to enforce depth; callers retain transactions, receipts and companion writes. */
 
@@ -37,11 +38,11 @@ WHERE id = ? AND status = 'ready'
   )`
 
 const STARTING_DISPATCH_CONTEXT_SQL = `INSERT INTO dispatch_contexts (
-   id, run_id, task_id, contract_version, launch_token_hash, retry_of_dispatch_id,
+   id, run_id, task_id, capacity_class, contract_version, launch_token_hash, retry_of_dispatch_id,
    creator_dispatch_id, creator_handle, creator_pane_key, creator_orca_session_id,
    creator_turn_source, depth, status, failure_count, dispatched_at, follow_up_of_dispatch_id,
    origin_ref
- ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, datetime('now'), ?, ?)`
+ ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', ?, datetime('now'), ?, ?)`
 
 const REMOTE_DISPATCH_ATTACHMENT_SQL = `INSERT INTO remote_dispatch_attachments (
    dispatch_id, home_run_id, task_id, home_peer_fingerprint, protocol_version, runtime_epoch, depth
@@ -112,6 +113,7 @@ export function insertStartingDispatchContextRow(
     id: string
     runId: string
     taskId: string
+    capacityClass: CapacityLane
     contractVersion: number
     launchTokenHash: string | null
     depth: number
@@ -131,6 +133,7 @@ export function insertStartingDispatchContextRow(
     params.id,
     params.runId,
     params.taskId,
+    params.capacityClass,
     params.contractVersion,
     params.launchTokenHash,
     params.retryOfDispatchId ?? null,

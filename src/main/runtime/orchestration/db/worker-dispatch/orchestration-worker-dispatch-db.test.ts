@@ -17,6 +17,20 @@ describe('OrchestrationDb worker Dispatch state', () => {
     return db
   }
 
+  it('counts live workers on this host per capacity lane', () => {
+    const d = createDb()
+    for (const capacityClass of ['normal', 'normal', 'build_test']) {
+      d.createStartingWorkerDispatch({
+        creator: { kind: 'system' },
+        maxDepth: Number.MAX_SAFE_INTEGER,
+        taskSpec: `${capacityClass} worker`,
+        taskRunId: 'run_legacy_local',
+        startOptions: { capacityClass }
+      })
+    }
+    expect(d.readActiveWorkerCapacity()).toEqual({ normal: 2, build_test: 1 })
+  })
+
   it('requeues an active Task before settling a worker whose terminal is missing', () => {
     const d = createDb()
     const task = d.createTask({ runId: 'run_legacy_local', spec: 'recover missing worker' })

@@ -96,6 +96,8 @@ export function createElectronHomeIsolation({
     isolatedHome,
     realHome,
     env: {
+      // Capacity admission measures the runner's real disk and memory; specs opt in explicitly.
+      ORCA_CAPACITY_ADMISSION: 'off',
       ...stripAmbientHomeAndCodexEnv(inheritedEnv),
       ...Object.fromEntries(definedEnvEntries(launchEnv)),
       ...extraEnv,

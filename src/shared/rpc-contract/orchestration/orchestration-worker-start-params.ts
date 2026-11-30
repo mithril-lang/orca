@@ -14,6 +14,7 @@ export const WorkerStartParams = z
     task: OptionalString,
     spec: OptionalString,
     taskTitle: OptionalString,
+    capacityClass: z.enum(['normal', 'build_test']).optional(),
     deps: OptionalString,
     parent: OptionalString,
     on: OptionalString,

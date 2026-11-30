@@ -6,6 +6,8 @@ import { launchAutomationChatAgent } from './launch/automation-chat-agent-launch
 import { tuiAgentDisplayName } from '../../shared/agent-launch/catalog/tui-agent-display-names'
 import type { Store } from '../persistence/loading-store/store'
 import type { OrcaRuntimeService } from '../runtime/orca-runtime'
+import { capacityGateFor } from '../runtime/orchestration/capacity/runtime-capacity-gate'
+import { setAutomationBotTurnSlot } from './dispatch/automation-bot-turn-slot'
 import { AutomationService } from './automation-service'
 import {
   createRunTerminalRetention,
@@ -212,6 +214,9 @@ export function createRuntimeAutomationService(input: {
     },
     runTerminalRetention: (owner) => createRuntimeRunTerminalRetention(owner, store, runtime)
   })
+  setAutomationBotTurnSlot(store, (label) =>
+    capacityGateFor(runtime).waitForSlot({ kind: 'bot_turn' }, label)
+  )
   service.wakeGate.settled = () => automationSystemSettled()
   runtime.setAutomationService(service)
   bindBotAutomations(service, store, runtime)

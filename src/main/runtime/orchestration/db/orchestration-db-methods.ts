@@ -51,6 +51,7 @@ import type { SchemaMigrateMethods } from './schema/migrate'
 import type { SchemaColumnProbesMethods } from './schema/schema-column-probes'
 import type { TaskStoreMethods } from './tasks/task-store'
 import type { TaskStatusTransitionMethods } from './tasks/task-status-transition'
+import type { WorkerCapacityAdmissionMethods } from './tasks/worker-capacity-admission'
 import type { WorkerDispatchAbandonMethods } from './worker-dispatch/worker-dispatch-abandon'
 import type { WorkerDispatchAuthorityMethods } from './worker-dispatch/worker-dispatch-authority'
 import type { WorkerDispatchOutcomeMethods } from './worker-dispatch/worker-dispatch-outcome'
@@ -104,6 +105,7 @@ export type OrchestrationDbMethods = AttemptObservationStoreMethods &
   QuestionThreadsMethods &
   TaskStoreMethods &
   TaskStatusTransitionMethods &
+  WorkerCapacityAdmissionMethods &
   WorkerDispatchStartMethods &
   WorkerDispatchStageMethods &
   WorkerDispatchAuthorityMethods &

@@ -34,6 +34,7 @@ import {
   ORCAD_FENCED_AUTOMATION
 } from '../ownership/orcad-fenced-automation'
 import { AutomationDispatchCancelledError } from './automation-dispatch-cancelled-error'
+import { automationBotTurnSlot } from './automation-bot-turn-slot'
 
 export { AutomationDispatchCancelledError }
 
@@ -153,12 +154,24 @@ export async function requestAutomationDispatch(
   if (stopped) {
     return refuse(stopped)
   }
-  await ctx.runs.updateRun({
-    runId: run.id,
-    status: 'dispatching',
-    workspaceId: automation.workspaceId,
-    error: null
-  })
+  // Deferred, not failed: a full host keeps the run pending until a bot-turn slot frees.
+  // The slot is held only until the run reads as dispatching, which the host then counts.
+  const releaseSlot = await automationBotTurnSlot(ctx.store)?.(automation.name)
+  try {
+    // The wait can be long: the run may have settled, or Orca stopped, meanwhile.
+    run = readRun()
+    if (run.status !== 'pending') {
+      return returnDurable(run)
+    }
+    await ctx.runs.updateRun({
+      runId: run.id,
+      status: 'dispatching',
+      workspaceId: automation.workspaceId,
+      error: null
+    })
+  } finally {
+    releaseSlot?.()
+  }
 
   run = readRun()
   if (run.status !== 'dispatching') {

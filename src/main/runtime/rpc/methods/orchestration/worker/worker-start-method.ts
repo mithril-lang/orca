@@ -29,6 +29,8 @@ import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../../../shared/agent-sess
 import { ORCHESTRATION_SESSION_CALLER_ERROR_CODES as SESSION_CODES } from '../../../../../../shared/orchestration/orchestration-session-caller-codes'
 import { resolveDispatchCreator } from '../runs/dispatch-creator'
 import { checkedWorkerOrigin } from '../../bots-items-worker-origin'
+import { admitLocalWorkerStart } from './start/admission/worker-start-capacity'
+import { capacityGateFor } from '../../../../orchestration/capacity/runtime-capacity-gate'
 
 type WorkerStartContext = Pick<
   RpcContext,
@@ -104,25 +106,45 @@ export async function startWorker(
     await stopHelperAfterStart(runtime, receipt, orchestrationMutation)
     return withRun(receipt && typeof receipt === 'object' ? { ...receipt, mode } : receipt)
   }
-  const receipt = await startLocalWorker({
-    params: { ...params, timeoutMs: resolveWorkerStartReadinessTimeoutMs(params.timeoutMs) },
-    runtime,
-    db,
-    bindRun: () => bindRun().run,
-    taskDeps,
-    coordinator,
-    callerSession: orchestrationCaller,
+  const start = async (queued: boolean, counted: () => void): Promise<unknown> => {
+    // The queued receipt already answered this request ID; the later start is a new mutation.
+    const mutation = queued ? undefined : orchestrationMutation
+    const receipt = await startLocalWorker({
+      params: { ...params, timeoutMs: resolveWorkerStartReadinessTimeoutMs(params.timeoutMs) },
+      runtime,
+      db,
+      bindRun: () => bindRun().run,
+      taskDeps,
+      coordinator,
+      callerSession: orchestrationCaller,
+      existingTask,
+      orchestrationMutation: mutation,
+      mode,
+      helperCreator,
+      followUp,
+      onDispatchCreated: counted
+    })
+    await stopHelperAfterStart(runtime, receipt, mutation)
+    const started = withRun(withWorkerStartNext(receipt))
+    return checked && started && typeof started === 'object'
+      ? { ...started, linkedItem: checked.linkedItem }
+      : started
+  }
+  return admitLocalWorkerStart({
+    gate: capacityGateFor(runtime),
+    params,
     existingTask,
-    orchestrationMutation,
-    mode,
-    helperCreator,
-    followUp
+    // A follow-up continues work that already held a slot; it is never queued behind new work.
+    exempt: Boolean(followUp),
+    peerCaller: orchestrationCaller?.kind === 'peer',
+    start,
+    // worker-start receipts are written with the Dispatch; a queued start has none yet.
+    onQueued: () => {
+      if (orchestrationMutation) {
+        db.beginMutationReceipt(orchestrationMutation)
+      }
+    }
   })
-  await stopHelperAfterStart(runtime, receipt, orchestrationMutation)
-  const started = withRun(withWorkerStartNext(receipt))
-  return checked && started && typeof started === 'object'
-    ? { ...started, linkedItem: checked.linkedItem }
-    : started
 }
 
 /** What every start checks and binds before it is placed, here or on a paired server. */

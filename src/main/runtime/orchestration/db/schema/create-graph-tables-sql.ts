@@ -179,6 +179,8 @@ CREATE TABLE IF NOT EXISTS dispatch_contexts (
   id                  TEXT PRIMARY KEY,
   run_id              TEXT NOT NULL DEFAULT '${LEGACY_RUN_ID}',
   task_id             TEXT NOT NULL,
+  capacity_class      TEXT NOT NULL DEFAULT 'normal'
+    CHECK(capacity_class IN ('normal', 'build_test')),
   contract_version    INTEGER NOT NULL DEFAULT ${CURRENT_CONTRACT_VERSION},
   launch_token_hash   TEXT,
   assignee_handle     TEXT,

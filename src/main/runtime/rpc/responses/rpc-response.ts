@@ -1,4 +1,5 @@
 import { BranchSwitchCollisionError } from '../../../git/worktrees/checkout/branch-switch-target'
+import { CapacityRefusedError } from '../../orchestration/capacity/capacity-refused-error'
 import { BotItemError } from '../../../bots/bot-item-error'
 import { AgentConversationRefusal } from '../../agent-conversations/agent-conversation-refusal'
 import { SparsePresetValidationError } from '../../../../shared/worktree/creation/sparse-preset-failure'
@@ -177,7 +178,7 @@ export function mapRuntimeError(id: string, meta: RpcEnvelopeMeta, error: unknow
   if (isAgentSessionRefusalError(error)) {
     return agentSessionRefusalErrorResponse(id, meta, error)
   }
-  if (error instanceof BotItemError) {
+  if (error instanceof BotItemError || error instanceof CapacityRefusedError) {
     return errorResponse(id, meta, error.code, message, error.data)
   }
   if (error instanceof AgentConversationRefusal) {
