@@ -1,0 +1,69 @@
+// worker-start at the host's worker limit is queued, not refused, and starts once a slot frees.
+
+import { describe, expect, it, vi } from 'vitest'
+import { formatOrcaSessionAddress } from '../../../../../shared/agent-session/identity/orca-session-address'
+import { testOrcaSessionId } from '../../../../../shared/agent-session/identity/orca-session-address-test-fixture'
+import {
+  defaultCapacityPolicy,
+  type HostSnapshot
+} from '../../../../../shared/capacity/capacity-policy'
+import { capacityGateFor } from '../../capacity/runtime-capacity-gate'
+import {
+  COORDINATOR,
+  PEER_CHAT,
+  WAIT,
+  call,
+  coordinatorRunAndTask,
+  db,
+  openChat,
+  runtime,
+  settleTurn
+} from './structured-chat-coordinator-mail-rig.test-fixture'
+
+const WORKER = formatOrcaSessionAddress(testOrcaSessionId(PEER_CHAT))
+
+describe('worker-start capacity admission', () => {
+  it('queues a start at 6/6 workers and starts it when a slot frees', async () => {
+    await openChat(COORDINATOR)
+    const worker = await openChat(PEER_CHAT)
+    const { taskId } = await coordinatorRunAndTask()
+    const gate = capacityGateFor(runtime)
+    let activeNormal = 6
+    vi.spyOn(gate, 'policy').mockReturnValue(defaultCapacityPolicy('local-mac'))
+    vi.spyOn(gate, 'snapshot').mockImplementation(async (): Promise<HostSnapshot> => ({
+      activeWorkers: { normal: activeNormal, build_test: 0 },
+      activeBotTurns: 0,
+      liveSessions: 2,
+      liveWorktrees: 3,
+      freeDiskGb: { internal: 100 },
+      worktreeVolumeFreePct: 50,
+      swapUsedGb: 1
+    }))
+
+    const receipt = await call(
+      'orchestration.workerStart',
+      { task: taskId, terminal: WORKER },
+      { sessionId: COORDINATOR }
+    )
+
+    expect(receipt).toMatchObject({
+      status: 'queued',
+      queue: { position: 1, kind: 'worker' },
+      reason: { limit: 'workers', current: 6, max: 6, unit: 'count', message: 'workers 6/6' }
+    })
+    expect(String(receipt.message)).toMatch(/^queued: workers 6\/6\./)
+    expect(db.getDispatchContext(taskId)).toBeUndefined()
+    expect(worker.turns).toHaveLength(0)
+
+    activeNormal = 5
+    await gate.drain()
+
+    await vi.waitFor(() => expect(worker.turns).toHaveLength(1), WAIT)
+    await settleTurn(PEER_CHAT, 0)
+    await vi.waitFor(
+      () => expect(db.getDispatchContext(taskId)?.assignee_handle).toBe(WORKER),
+      WAIT
+    )
+    expect(gate.queueView()).toEqual([])
+  })
+})

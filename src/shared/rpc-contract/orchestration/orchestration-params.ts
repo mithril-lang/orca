@@ -83,7 +83,6 @@ export const TaskCreateParams = z.object({
   spec: requiredString('Missing --spec'),
   taskTitle: OptionalString,
   displayName: OptionalString,
-  capacityClass: z.enum(['normal', 'build_test']).optional(),
   deps: OptionalString,
   parent: OptionalString,
   callerTerminalHandle: OptionalString,

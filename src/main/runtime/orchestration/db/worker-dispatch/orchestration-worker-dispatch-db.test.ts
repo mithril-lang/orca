@@ -17,49 +17,18 @@ describe('OrchestrationDb worker Dispatch state', () => {
     return db
   }
 
-  it('rejects before creating a Task when the VKE capacity is full', () => {
-    const previousPolicy = process.env.ORCA_WORKER_CAPACITY_POLICY
-    const previousPlan = process.env.ORCA_VKE_PLAN
-    process.env.ORCA_WORKER_CAPACITY_POLICY = 'vke-v1'
-    process.env.ORCA_VKE_PLAN = 'vc2-6c-16gb'
-    try {
-      const d = createDb()
-      for (let index = 0; index < 5; index += 1) {
-        d.createStartingWorkerDispatch({
-          creator: { kind: 'system' },
-          maxDepth: Number.MAX_SAFE_INTEGER,
-          taskSpec: `normal worker ${index}`,
-          taskRunId: 'run_legacy_local',
-          startOptions: {}
-        })
-      }
+  it('counts live workers on this host per capacity lane', () => {
+    const d = createDb()
+    for (const capacityClass of ['normal', 'normal', 'build_test']) {
       d.createStartingWorkerDispatch({
         creator: { kind: 'system' },
         maxDepth: Number.MAX_SAFE_INTEGER,
-        taskSpec: 'build worker',
+        taskSpec: `${capacityClass} worker`,
         taskRunId: 'run_legacy_local',
-        startOptions: { capacityClass: 'build_test' }
+        startOptions: { capacityClass }
       })
-
-      const before = d.listTasks().length
-      expect(() =>
-        d.createStartingWorkerDispatch({
-          creator: { kind: 'system' },
-          maxDepth: Number.MAX_SAFE_INTEGER,
-          taskSpec: 'over capacity',
-          taskRunId: 'run_legacy_local',
-          startOptions: {}
-        })
-      ).toThrow(expect.objectContaining({ code: 'worker_capacity_exhausted' }))
-      expect(d.listTasks()).toHaveLength(before)
-      expect(d.listTasks().some((task) => task.spec === 'over capacity')).toBe(false)
-      expect(d.readActiveWorkerCapacity()).toEqual({ normal: 5, build_test: 1 })
-    } finally {
-      if (previousPolicy === undefined) delete process.env.ORCA_WORKER_CAPACITY_POLICY
-      else process.env.ORCA_WORKER_CAPACITY_POLICY = previousPolicy
-      if (previousPlan === undefined) delete process.env.ORCA_VKE_PLAN
-      else process.env.ORCA_VKE_PLAN = previousPlan
     }
+    expect(d.readActiveWorkerCapacity()).toEqual({ normal: 2, build_test: 1 })
   })
 
   it('requeues an active Task before settling a worker whose terminal is missing', () => {

@@ -2,7 +2,7 @@ import type Database from '../../../sqlite/sync-database'
 import { DISPATCH_PANE_KEY_MATCH_SUFFIX_SQL } from './pane-key-match'
 import type { OrcaSessionId } from '../../../../shared/agent-session/identity/orca-session-address'
 import type { DispatchCreatorTurnSource } from './dispatch-depth'
-import type { WorkerCapacityClass } from './orchestration-records'
+import type { CapacityLane } from '../../../../shared/capacity/capacity-policy'
 
 /** Centralize live-worker inserts to enforce depth; callers retain transactions, receipts and companion writes. */
 
@@ -113,7 +113,7 @@ export function insertStartingDispatchContextRow(
     id: string
     runId: string
     taskId: string
-    capacityClass: WorkerCapacityClass
+    capacityClass: CapacityLane
     contractVersion: number
     launchTokenHash: string | null
     depth: number

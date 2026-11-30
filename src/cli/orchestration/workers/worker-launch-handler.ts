@@ -61,6 +61,8 @@ export const ORCHESTRATION_WORKER_LAUNCH_HANDLER: Record<string, CommandHandler>
       residualResources: unknown[]
       nextCommands?: string[]
       next?: string
+      status?: 'queued'
+      message?: string
     }>(client, flags, 'orchestration.workerStart', {
       task,
       ...(spec ? { spec } : {}),
@@ -90,6 +92,11 @@ export const ORCHESTRATION_WORKER_LAUNCH_HANDLER: Record<string, CommandHandler>
     }).catch(async (error: unknown) => {
       throw await explainOlderRuntimeRunRequired(client, error)
     })
+    // Capacity admission held the start; it begins on its own, so this is not a failure.
+    if (result.result.status === 'queued') {
+      printResult(result, json, (value) => value.message ?? 'queued')
+      return
+    }
     if (result.result.state !== 'ready') {
       process.exitCode = 1
     }

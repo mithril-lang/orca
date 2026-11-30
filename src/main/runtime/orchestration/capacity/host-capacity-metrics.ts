@@ -1,0 +1,124 @@
+import { readFile, statfs } from 'node:fs/promises'
+import path from 'node:path'
+import { parseMacHangPressure } from '../../../hang-watchdog/hang-incident-snapshot'
+import type { HostSnapshot } from '../../../../shared/capacity/capacity-policy'
+
+const GB = 1024 ** 3
+
+export type HostResourceMetrics = Pick<
+  HostSnapshot,
+  'freeDiskGb' | 'worktreeVolumeFreePct' | 'swapUsedGb' | 'memoryHeadroomGb' | 'cpuThrottledPct'
+>
+
+/** Every reader is best effort: an unreadable metric stays undefined and admit() decides. */
+export async function readHostResourceMetrics(input: {
+  platform: NodeJS.Platform
+  worktreeVolumePath: string | null
+  readMemory: boolean
+}): Promise<HostResourceMetrics> {
+  const [internal, worktreeVolume, memory] = await Promise.all([
+    readVolume(internalVolumeRoot(input.platform)),
+    input.worktreeVolumePath ? readVolume(input.worktreeVolumePath) : Promise.resolve(undefined),
+    input.readMemory ? readMemoryPressure(input.platform) : Promise.resolve({})
+  ])
+  return {
+    freeDiskGb: {
+      ...(internal ? { internal: internal.freeGb } : {}),
+      ...(worktreeVolume ? { worktreeVolume: worktreeVolume.freeGb } : {})
+    },
+    ...(worktreeVolume ? { worktreeVolumeFreePct: worktreeVolume.freePct } : {}),
+    ...memory
+  }
+}
+
+function internalVolumeRoot(platform: NodeJS.Platform): string {
+  if (platform === 'win32') {
+    const anchor = process.env.SystemDrive || process.env.SystemRoot || 'C:'
+    return path.win32.parse(anchor).root || `${anchor}\\`
+  }
+  return '/'
+}
+
+async function readVolume(target: string): Promise<{ freeGb: number; freePct: number } | null> {
+  try {
+    const stats = await statfs(target)
+    const free = Number(stats.bsize) * Number(stats.bavail)
+    const total = Number(stats.bsize) * Number(stats.blocks)
+    if (!Number.isFinite(free) || !Number.isFinite(total) || total <= 0) {
+      return null
+    }
+    return { freeGb: free / GB, freePct: (free / total) * 100 }
+  } catch {
+    return null
+  }
+}
+
+async function readMemoryPressure(
+  platform: NodeJS.Platform
+): Promise<Pick<HostSnapshot, 'swapUsedGb' | 'memoryHeadroomGb' | 'cpuThrottledPct'>> {
+  if (platform === 'darwin') {
+    return readMacSwap()
+  }
+  if (platform === 'linux') {
+    return readCgroupV2('/sys/fs/cgroup')
+  }
+  return {}
+}
+
+async function readMacSwap(): Promise<Pick<HostSnapshot, 'swapUsedGb'>> {
+  try {
+    const { runProcess } = await import('@orca/process-host')
+    const result = await runProcess({
+      program: '/usr/sbin/sysctl',
+      args: ['vm.swapusage'],
+      timeoutMs: 2_000,
+      maxOutputBytes: 4 * 1024
+    })
+    const usedMb = parseMacHangPressure(result.stdout, '').systemMemorySwapUsedMB
+    return usedMb === null ? {} : { swapUsedGb: usedMb / 1024 }
+  } catch {
+    return {}
+  }
+}
+
+/** Headroom = memory.max − anon: file cache is reclaimable, so it does not count as used. */
+export async function readCgroupV2(
+  root: string
+): Promise<Pick<HostSnapshot, 'memoryHeadroomGb' | 'cpuThrottledPct'>> {
+  const [max, stat, cpu, meminfo] = await Promise.all([
+    readText(path.posix.join(root, 'memory.max')),
+    readText(path.posix.join(root, 'memory.stat')),
+    readText(path.posix.join(root, 'cpu.stat')),
+    readText('/proc/meminfo')
+  ])
+  const anon = stat ? statValue(stat, 'anon') : null
+  const limit =
+    max && max.trim() !== 'max'
+      ? Number(max.trim())
+      : meminfo
+        ? (statValue(meminfo.replace(/:/g, ''), 'MemTotal') ?? Number.NaN) * 1024
+        : Number.NaN
+  const out: Pick<HostSnapshot, 'memoryHeadroomGb' | 'cpuThrottledPct'> = {}
+  if (anon !== null && Number.isFinite(limit) && limit > 0) {
+    out.memoryHeadroomGb = Math.max(0, limit - anon) / GB
+  }
+  const periods = cpu ? statValue(cpu, 'nr_periods') : null
+  const throttled = cpu ? statValue(cpu, 'nr_throttled') : null
+  if (periods && throttled !== null) {
+    out.cpuThrottledPct = (throttled / periods) * 100
+  }
+  return out
+}
+
+function statValue(text: string, key: string): number | null {
+  const match = new RegExp(`^${key}\\s+(\\d+)`, 'm').exec(text)
+  return match ? Number(match[1]) : null
+}
+
+async function readText(file: string): Promise<string | null> {
+  try {
+    return await readFile(file, 'utf8')
+  } catch {
+    return null
+  }
+}

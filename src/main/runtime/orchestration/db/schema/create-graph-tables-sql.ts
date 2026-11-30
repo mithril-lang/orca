@@ -160,8 +160,6 @@ CREATE TABLE IF NOT EXISTS tasks (
   task_title    TEXT,
   display_name  TEXT,
   spec          TEXT NOT NULL,
-  capacity_class TEXT NOT NULL DEFAULT 'normal'
-    CHECK(capacity_class IN ('normal', 'build_test')),
   status        TEXT NOT NULL DEFAULT 'pending'
     CHECK(status IN (
       'pending', 'ready', 'dispatched',

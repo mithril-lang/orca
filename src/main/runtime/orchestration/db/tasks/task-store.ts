@@ -1,5 +1,5 @@
 import type Database from '../../../../sqlite/sync-database'
-import type { TaskStatus, TaskRow, WorkerCapacityClass } from '../orchestration-records'
+import type { TaskStatus, TaskRow } from '../orchestration-records'
 import { buildOrchestrationTaskDisplayMetadata } from '../../../../../shared/orchestration/orchestration-task-display'
 import { generateId } from '../generated-id'
 import type { TaskRuntimeLineageRow } from '../run-list-page'
@@ -15,7 +15,6 @@ export function createTask(
     spec: string
     taskTitle?: string
     displayName?: string
-    capacityClass?: WorkerCapacityClass
     deps?: string[]
     parentId?: string
     createdByTerminalHandle?: string
@@ -54,9 +53,9 @@ export function createTask(
       `INSERT INTO tasks (
          id, run_id, parent_id, created_by_terminal_handle, created_by_pane_key,
          created_by_process_incarnation, created_by_run_generation,
-         task_title, display_name, spec, capacity_class, status, deps
+         task_title, display_name, spec, status, deps
        ) VALUES (
-         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
+         ?, ?, ?, ?, ?, ?, ?, ?, ?, ?,
          CASE WHEN EXISTS (
            SELECT 1
            FROM json_each(?) requested
@@ -79,7 +78,6 @@ export function createTask(
       display.taskTitle || null,
       display.displayName || null,
       task.spec,
-      task.capacityClass ?? 'normal',
       depsJson,
       runId,
       depsJson

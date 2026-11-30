@@ -72,7 +72,6 @@ export const ORCHESTRATION_MESSAGE_METHODS = [
         spec: params.spec,
         taskTitle: params.taskTitle,
         displayName: params.displayName,
-        capacityClass: params.capacityClass,
         deps,
         parentId: params.parent,
         createdByTerminalHandle: creatorHandle ?? undefined,

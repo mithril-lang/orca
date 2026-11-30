@@ -32,7 +32,6 @@ export const ORCHESTRATION_TASK_HANDLERS: Record<string, CommandHandler> = {
         spec: await readTextOrFileFlag(flags, cwd, 'spec', true),
         taskTitle: getOptionalStringFlag(flags, 'task-title'),
         displayName: getOptionalStringFlag(flags, 'display-name'),
-        capacityClass: getOptionalStringFlag(flags, 'capacity-class'),
         deps: getOptionalStringFlag(flags, 'deps'),
         parent: getOptionalStringFlag(flags, 'parent'),
         run: getOptionalStringFlag(flags, 'run'),

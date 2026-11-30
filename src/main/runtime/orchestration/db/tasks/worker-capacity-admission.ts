@@ -1,45 +1,28 @@
 import type { OrchestrationDb } from '../orchestration-db'
-import type { ActiveWorkerCapacity, WorkerCapacityPolicy } from '../../capacity/worker-capacity-policy'
-import { assertWorkerCapacityAvailable } from '../../capacity/worker-capacity-policy'
-import type { WorkerCapacityClass } from '../orchestration-records'
+import type { CapacityLane } from '../../../../../shared/capacity/capacity-policy'
 
-/** Count inside the start's BEGIN IMMEDIATE so concurrent admissions serialize on one snapshot. */
-export function readActiveWorkerCapacity(this: OrchestrationDb): ActiveWorkerCapacity {
+/** Workers running on this host: live Dispatches, minus those placed on a paired server. */
+export function readActiveWorkerCapacity(this: OrchestrationDb): Record<CapacityLane, number> {
   const rows = this.db
     .prepare(
-      `SELECT capacity_class, COUNT(*) AS count
-       FROM dispatch_contexts
-       WHERE status IN ('pending', 'dispatched')
-       GROUP BY capacity_class`
+      `SELECT dc.capacity_class AS capacity_class, COUNT(*) AS count
+       FROM dispatch_contexts dc
+       WHERE dc.status IN ('pending', 'dispatched')
+         AND NOT EXISTS (SELECT 1 FROM federated_dispatches fd WHERE fd.dispatch_id = dc.id)
+       GROUP BY dc.capacity_class`
     )
-    .all() as { capacity_class: WorkerCapacityClass; count: number }[]
-  const active: ActiveWorkerCapacity = { normal: 0, build_test: 0 }
+    .all() as { capacity_class: CapacityLane; count: number }[]
+  const active: Record<CapacityLane, number> = { normal: 0, build_test: 0 }
   for (const row of rows) {
     active[row.capacity_class] = Number(row.count)
   }
   return active
 }
 
-export function admitWorkerCapacity(
-  this: OrchestrationDb,
-  policy: WorkerCapacityPolicy | null,
-  capacityClass: WorkerCapacityClass
-): void {
-  assertWorkerCapacityAvailable({
-    policy,
-    active: readActiveWorkerCapacity.call(this),
-    capacityClass
-  })
-}
-
 export type WorkerCapacityAdmissionMethods = {
   readActiveWorkerCapacity: typeof readActiveWorkerCapacity
-  admitWorkerCapacity: typeof admitWorkerCapacity
 }
 
 export function attachWorkerCapacityAdmission(ctor: { prototype: object }): void {
-  Object.assign(ctor.prototype, {
-    readActiveWorkerCapacity,
-    admitWorkerCapacity
-  })
+  Object.assign(ctor.prototype, { readActiveWorkerCapacity })
 }
