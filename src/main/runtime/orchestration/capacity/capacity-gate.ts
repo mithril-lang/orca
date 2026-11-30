@@ -19,7 +19,9 @@ import type {
   QueuedRequest
 } from './capacity-gate-contract'
 
-const DRAIN_INTERVAL_MS = 10_000
+// Releases drain at once; this retry only catches disk, swap or session changes with no signal.
+const RETRY_MIN_MS = 10_000
+const RETRY_MAX_MS = 120_000
 const RESOURCE_TTL_MS = 5_000
 const SCAN_TTL_MS = 30_000
 
@@ -34,7 +36,8 @@ export class CapacityGate {
     worker: { normal: 0, build_test: 0 },
     bot_turn: { normal: 0, build_test: 0 }
   }
-  private timer: ReturnType<typeof setInterval> | null = null
+  private timer: ReturnType<typeof setTimeout> | null = null
+  private retryMs = RETRY_MIN_MS
   private draining = false
   private resources: { at: number; key: string; value: Promise<HostResourceMetrics> } | null = null
   private scans: {
@@ -169,6 +172,7 @@ export class CapacityGate {
       return
     }
     this.draining = true
+    let admitted = false
     try {
       for (const kind of ['worker', 'bot_turn'] as const) {
         for (;;) {
@@ -188,18 +192,20 @@ export class CapacityGate {
             )}s`
           )
           head.start()
+          admitted = true
           // Starting reserves a slot; the next head sees it.
           this.resources = null
         }
       }
     } finally {
       this.draining = false
+      this.retryMs = admitted ? RETRY_MIN_MS : Math.min(this.retryMs * 2, RETRY_MAX_MS)
       this.syncTimer()
     }
   }
 
   dispose(): void {
-    clearInterval(this.timer ?? undefined)
+    clearTimeout(this.timer ?? undefined)
     this.timer = null
   }
 
@@ -226,6 +232,7 @@ export class CapacityGate {
       start
     }
     this.queues[request.kind].push(entry)
+    this.retryMs = RETRY_MIN_MS
     console.info(
       `[capacity] queued ${request.kind} "${label}" (${entry.id}) at position ${this.queues[request.kind].length}: ${reason.message}. In-memory only; an app restart drops it.`
     )
@@ -270,7 +277,10 @@ export class CapacityGate {
   private syncTimer(): void {
     const waiting = this.queues.worker.length + this.queues.bot_turn.length > 0
     if (waiting && !this.timer) {
-      this.timer = setInterval(() => void this.drain(), DRAIN_INTERVAL_MS)
+      this.timer = setTimeout(() => {
+        this.timer = null
+        void this.drain()
+      }, this.retryMs)
       this.timer.unref?.()
     } else if (!waiting && this.timer) {
       this.dispose()
