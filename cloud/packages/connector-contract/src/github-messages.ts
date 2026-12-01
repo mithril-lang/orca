@@ -69,7 +69,26 @@ export const ConnectorGitHubDefaultBotRequestSchema = z.object({
   botId: OpaqueIdSchema.nullable()
 })
 
+// POST `${github}/shell-tokens` {v:1, repository}: one short-lived installation token for this
+// machine's authenticated connector identity, scoped to exactly that repository.
+export const ConnectorGitHubShellTokenRequestSchema = z.object({
+  v: z.literal(1),
+  repository: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).max(256)
+})
+
+// The GitHub App installation token and its GitHub-reported expiry. It is returned only to the
+// requesting machine and is never stored by the contract.
+export const ConnectorGitHubShellTokenSchema = z.object({
+  token: z.string().min(1).max(2048),
+  expiresAt: z.string().datetime(),
+  repository: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/).max(256)
+})
+
 export type ConnectorGitHubState = z.infer<typeof ConnectorGitHubStateSchema>
 export type ConnectorGitHubLinkStart = z.infer<typeof ConnectorGitHubLinkStartSchema>
 export type ConnectorGitHubLinkPreview = z.infer<typeof ConnectorGitHubLinkPreviewSchema>
 export type ConnectorGitHubUsersResponse = z.infer<typeof ConnectorGitHubUsersResponseSchema>
+export type ConnectorGitHubShellTokenRequest = z.infer<
+  typeof ConnectorGitHubShellTokenRequestSchema
+>
+export type ConnectorGitHubShellToken = z.infer<typeof ConnectorGitHubShellTokenSchema>

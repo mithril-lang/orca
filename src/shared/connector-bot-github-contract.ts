@@ -71,6 +71,14 @@ export const ConnectorGitHubUsersResponse = z.object({
 })
 export type ConnectorGitHubUsersResponse = z.infer<typeof ConnectorGitHubUsersResponse>
 
+// POST `${github}/shell-tokens`: the cloud's short-lived installation token for one repository.
+export const ConnectorGitHubShellToken = z.object({
+  token: z.string().min(1).max(2048),
+  expiresAt: z.string().datetime(),
+  repository: z.string().min(3).max(256)
+})
+export type ConnectorGitHubShellToken = z.infer<typeof ConnectorGitHubShellToken>
+
 /** The desktop's own code for a cloud with GitHub off (every GitHub route answers 404). */
 export const BOT_GITHUB_OFF = 'github_off'
 
