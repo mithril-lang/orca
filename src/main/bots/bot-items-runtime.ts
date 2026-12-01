@@ -2,6 +2,7 @@
 // the wire shows them (reads never write; worker and PR state come live from their own records), and
 // workers started for an item linked from orchestration's record. Changes owed to an item's chat go out
 // as orchestration mail; startup sends any a crash left owed.
+import { releaseDoneItemWorkareas } from './bot-item-done-workareas'
 import type { Bot } from '../../shared/bot-types'
 import {
   BOT_ITEM_EVENT_KINDS,
@@ -91,7 +92,10 @@ export class BotItemsHost {
     const path = botItemsStoreFile(getProfileUserDataPath())
     let store = this.stores.get(path)
     if (!store) {
-      store = trackDispatchLinks((around) => this.deps.db.items(path, around))
+      store = trackDispatchLinks(
+        (around) => this.deps.db.items(path, around),
+        (op, result) => releaseDoneItemWorkareas(() => this.store(), op, result, warn)
+      )
       this.stores.set(path, store)
     }
     return store.remote

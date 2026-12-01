@@ -1,4 +1,5 @@
 import type { BrowserWindow } from 'electron'
+import { recordWorkareaWorktreeLifecycle } from '../../workarea/workarea-lease-wiring'
 import { registerCoreHandlers } from '../../ipc/register-core-handlers/register-core-handlers'
 import { attachMainWindowServices } from '../../window/attach-main-window-services'
 import { initTccPromptNotice } from '../../macos-permissions/macos-tcc-prompt-notice'
@@ -157,7 +158,10 @@ async function installMainWindowCoreServices(
       onBeforeUpdateQuit: () => preserveStateBeforeUpdateRestart({ codexRuntimeHome, store }),
       onBeforeUpdateQuitFailure: 'abort',
       updateInstallMode: resolveUpdateInstallMode(state.isServeMode),
-      onWorktreeLifecycle: emitPluginWorktreeLifecycle
+      onWorktreeLifecycle: (event) => {
+        recordWorkareaWorktreeLifecycle(event)
+        emitPluginWorktreeLifecycle(event)
+      }
     }
   )
   if (window.isDestroyed() || state.mainWindow !== window || state.isQuitting) {

@@ -7,9 +7,9 @@ export class CapacityRefusedError extends Error {
   readonly code = CAPACITY_EXHAUSTED_CODE
   readonly data: { capacity: CapacityReason; effectsApplied: false }
 
-  constructor(action: string, reason: CapacityReason) {
+  constructor(action: string, reason: CapacityReason, hint?: string | null) {
     super(
-      `${action} refused by capacity admission: ${reason.message}. Free capacity (or run \`orca capacity status\`) and retry.`
+      `${action} refused by capacity admission: ${reason.message}. ${hint ?? 'Free capacity (or run `orca capacity status`) and retry.'}`
     )
     this.data = { capacity: reason, effectsApplied: false }
   }

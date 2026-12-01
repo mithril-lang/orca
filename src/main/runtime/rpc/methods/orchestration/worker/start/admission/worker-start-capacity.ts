@@ -1,6 +1,7 @@
 import type { CapacityGate } from '../../../../../../orchestration/capacity/capacity-gate'
 import type { TaskRow } from '../../../../../../orchestration/db/orchestration-records'
 import { OrchestrationError } from '../../../../../../orchestration/orchestration-error'
+import { internalDiskWorktreeHint } from '../../../../../../orchestration/capacity/internal-disk-worktree-hint'
 import type { CapacityRequest } from '../../../../../../../../shared/capacity/capacity-policy'
 
 type WorkerStartCapacityParams = {
@@ -39,9 +40,15 @@ export async function admitLocalWorkerStart(input: {
     queueWhenFull: !input.peerCaller
   })
   if ('refused' in result) {
+    const hint = request.createsWorktree
+      ? await internalDiskWorktreeHint({
+          reason: result.refused,
+          worktreeBasePath: input.gate.policy().worktreeVolumePath
+        })
+      : null
     throw new OrchestrationError(
       'capacity_exhausted',
-      `This server is at capacity: ${result.refused.message}. No effects were applied; retry later.`,
+      `This server is at capacity: ${result.refused.message}. No effects were applied; ${hint ?? 'retry later.'}`,
       { effectsApplied: false, capacity: result.refused }
     )
   }

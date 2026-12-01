@@ -1,6 +1,10 @@
 import type { RuntimeTerminalCreate } from '../../../../../../../../shared/terminal/runtime/runtime-terminal-create-contract'
 /** Create PTY worktrees agent-first; structured workers create sessions afterwards without startup agents. Setup/default tabs/lineage stay identical. */
 
+import {
+  noteWorkareaClaimContext,
+  workareaItemNumber
+} from '../../../../../../../workarea/workarea-lease-wiring'
 import type { AgentLaunchPreferences } from '../../../../../../../../shared/agent-session/lifecycle/operations/agent-session-host-authority'
 import type { TuiAgent } from '../../../../../../../../shared/agent-launch/catalog/tui-agent'
 import { suggestCreatureNameForPaths } from '../../../../../../../../shared/worktree/naming/worktree-name-suggestion'
@@ -130,6 +134,8 @@ export async function createWorkerWorktree(args: {
     comment?: string
     setup?: 'run' | 'skip' | 'inherit'
     from: string
+    taskTitle?: string
+    spec?: string
   }
   agent: TuiAgent
   /** Structured creation skips startup agent and TUI trust presets: no PTY menu can consume its first paste. Setup/default tabs still run, matching renderer chat creates. */
@@ -168,7 +174,10 @@ export async function createWorkerWorktree(args: {
     observeSetupCompletion: true,
     createdWithAgent: args.agent,
     ...(args.promisedAgentChat ? { promisedAgentChat: true } : {}),
-    ...(args.onWorkspaceCreated ? { onWorkspaceCreated: args.onWorkspaceCreated } : {}),
+    onWorkspaceCreated: (worktreeId) => {
+      noteWorkareaClaimContext(worktreeId, workerClaimContext(dispatchId, args.agent, params))
+      args.onWorkspaceCreated?.(worktreeId)
+    },
     ...(args.withAgentTerminal
       ? {
           startupAgent: args.agent,
@@ -257,5 +266,22 @@ export async function createWorkerWorktree(args: {
     terminalHandle,
     terminalCreation,
     setupReceipt
+  }
+}
+
+/** The worker's lease names its Dispatch and, when the spec names one, its Item. */
+function workerClaimContext(
+  dispatchId: string,
+  agent: TuiAgent,
+  params: { taskTitle?: string; spec?: string; displayName?: string }
+) {
+  const text = [params.taskTitle, params.spec].filter(Boolean).join('\n')
+  const purpose = (params.taskTitle ?? params.spec ?? params.displayName ?? '')
+    .split('\n')[0]!
+    .trim()
+  return {
+    bot: agent,
+    purpose: [purpose.slice(0, 160), dispatchId].filter(Boolean).join(' '),
+    links: { dispatch: dispatchId, item: workareaItemNumber(text) }
   }
 }

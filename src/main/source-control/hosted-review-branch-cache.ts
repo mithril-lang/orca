@@ -46,6 +46,7 @@ import {
   noteFailure
 } from './hosted-review-lookup-backoff'
 import { observeProviderRead } from './hosted-review-provider-read'
+import { noteWorkareaHostedReview } from '../workarea/workarea-lease-wiring'
 import { scaleReviewRefreshInterval } from '../../shared/source-control/hosted-review/review-refresh-policy'
 import {
   ACTIVE_REFRESH_INTERVAL_MS,
@@ -268,9 +269,14 @@ export async function withHostedReviewBranchCache(
 export async function readHostedReviewBranchCache(
   identity: HostedReviewBranchCacheIdentity,
   options: HostedReviewBranchCacheOptions,
-  lookup: () => Promise<HostedReviewInfo | null>
+  providerLookup: () => Promise<HostedReviewInfo | null>
 ): Promise<HostedReviewForBranchOutcome> {
   const key = hostedReviewBranchCacheKey(identity)
+  const lookup = async () => {
+    const review = await providerLookup()
+    noteWorkareaHostedReview(identity, review)
+    return review
+  }
   const headOid = options.headOid
   // Sweep wall-clock deadlines before joining so suspended timers cannot pin a branch after sleep.
   expireOverdueInflight(Date.now())
