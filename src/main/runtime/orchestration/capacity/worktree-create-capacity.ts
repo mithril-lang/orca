@@ -1,5 +1,6 @@
 import { capacityGateFor } from './runtime-capacity-gate'
 import { CapacityRefusedError } from './capacity-refused-error'
+import { internalDiskWorktreeHint } from './internal-disk-worktree-hint'
 import {
   getRepoExecutionHostId,
   LOCAL_EXECUTION_HOST_ID
@@ -22,9 +23,14 @@ export async function showRepoWithinCapacity<Selector, Repo extends WorktreeCapa
   // Only worktrees this host stores count; an SSH or paired-runtime repo is another host's disk.
   const local = getRepoExecutionHostId(repo) === LOCAL_EXECUTION_HOST_ID && repo.kind !== 'folder'
   if (local) {
-    const decision = await capacityGateFor(runtime).check({ kind: 'worktree' }, 'worktree create')
+    const gate = capacityGateFor(runtime)
+    const decision = await gate.check({ kind: 'worktree' }, 'worktree create')
     if (decision.decision === 'queue') {
-      throw new CapacityRefusedError('worktree create', decision.reason)
+      const hint = await internalDiskWorktreeHint({
+        reason: decision.reason,
+        worktreeBasePath: gate.policy().worktreeVolumePath
+      })
+      throw new CapacityRefusedError('worktree create', decision.reason, hint)
     }
   }
   return repo

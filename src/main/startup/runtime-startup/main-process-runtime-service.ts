@@ -5,6 +5,7 @@ import {
 } from '../../runtime/construction/desktop-workspace-services'
 import { wireRecipeWorkspaceRemoval } from '../../ephemeral-vm/recipe-workspace-removal-wiring'
 import { wireGitHubIssueLinkTitleFill } from '../../github/workspace-links/github-issue-link-title-wiring'
+import { wireWorkareaLedger } from '../../workarea/workarea-lease-wiring'
 import {
   applySessionSearchSettingsChange,
   installChildSessionSearchService
@@ -138,6 +139,8 @@ export function initializeMainProcessRuntime(
   // Each host titles its own workspaces' untitled GitHub issue links once, when they are linked.
   const disposeIssueLinkTitleFill = wireGitHubIssueLinkTitleFill(store, runtime)
   deps.registerCleanup(disposeIssueLinkTitleFill)
+  // Each host leases its own worktrees in the WorkArea ledger (Item 1372).
+  deps.registerCleanup(wireWorkareaLedger(store, runtime))
   bindTerminalPaneStatusLifecycle(runtime, store)
   core.runtime = runtime
   providePairedDesktopComputerName(() => runtime.readMachineName())

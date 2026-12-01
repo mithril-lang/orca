@@ -1,5 +1,6 @@
 import type { Issue, IssueSearchResult } from '@linear/sdk'
 import type { LinearIssue, LinearIssueChildSummary } from '../../../shared/linear/issue-types'
+import { noteWorkareaLinearIssueState } from '../../workarea/workarea-lease-wiring'
 
 type IssueWithChildren = Issue & {
   children: Issue['children']
@@ -63,6 +64,7 @@ export async function mapLinearIssue(
     }
   }
 
+  noteWorkareaLinearIssueState(issue.identifier, state?.type ?? '')
   return {
     id: issue.id,
     identifier: issue.identifier,

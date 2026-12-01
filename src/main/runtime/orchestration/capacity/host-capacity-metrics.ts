@@ -21,7 +21,7 @@ export async function readHostResourceMetrics(input: {
 }): Promise<HostResourceMetrics> {
   const { once, worktreeVolumePath } = input
   const [internal, worktreeVolume, memory] = await Promise.all([
-    once('internal-disk', () => readVolume(internalVolumeRoot(input.platform))),
+    once('internal-disk', () => readNearestVolume(internalVolumeRoot(input.platform))),
     worktreeVolumePath
       ? once(`worktree-volume:${worktreeVolumePath}`, () => readNearestVolume(worktreeVolumePath))
       : undefined,
@@ -55,7 +55,11 @@ export function withTimeout<T>(work: Promise<T>, ms: number): Promise<T | undefi
   })
 }
 
-function internalVolumeRoot(platform: NodeJS.Platform): string {
+/** macOS: the Data volume holds home and every writable file; older releases fall back to `/`. */
+export function internalVolumeRoot(platform: NodeJS.Platform): string {
+  if (platform === 'darwin') {
+    return '/System/Volumes/Data'
+  }
   if (platform === 'win32') {
     const anchor = process.env.SystemDrive || process.env.SystemRoot || 'C:'
     return path.win32.parse(anchor).root || `${anchor}\\`

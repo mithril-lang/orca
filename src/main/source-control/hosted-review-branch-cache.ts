@@ -46,6 +46,7 @@ import {
   noteFailure
 } from './hosted-review-lookup-backoff'
 import { observeProviderRead } from './hosted-review-provider-read'
+import { noteWorkareaHostedReview } from '../workarea/workarea-lease-wiring'
 import { scaleReviewRefreshInterval } from '../../shared/source-control/hosted-review/review-refresh-policy'
 import {
   ACTIVE_REFRESH_INTERVAL_MS,
@@ -168,7 +169,9 @@ function startLookup(
   scope: string,
   headOid: string | null,
   revisionScope: string,
-  lookup: () => Promise<HostedReviewInfo | null>
+  lookup: () => Promise<HostedReviewInfo | null>,
+  /** Hears every provider answer, synchronously, so settling gains no extra tick. */
+  onAnswer: (review: HostedReviewInfo | null) => void
 ): Promise<HostedReviewForBranchOutcome> {
   const startedAt = Date.now()
   const generation = scopeGeneration(scope)
@@ -219,6 +222,7 @@ function startLookup(
   void (async () => {
     try {
       const { value: review, answeredFromProviderCache } = await observeProviderRead(lookup)
+      onAnswer(review)
       // Generation invalidates pre-creation answers; without key ownership, stragglers must prove their result still outranks the cache.
       const stored =
         generation === scopeGeneration(scope) &&
@@ -327,7 +331,8 @@ export async function readHostedReviewBranchCache(
       hostedReviewRepoScope(identity.repoPath, identity.executionHostId),
       headOid,
       revisionScope,
-      lookup
+      lookup,
+      (review) => noteWorkareaHostedReview(identity, review)
     )
   )
 }

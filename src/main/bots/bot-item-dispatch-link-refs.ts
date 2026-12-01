@@ -25,7 +25,9 @@ export type TrackedBotItems = {
 
 /** The store `open` makes, its writes counted on the way through. */
 export function trackDispatchLinks(
-  open: (around: BotItemsCallWrap) => BotItemsRemote
+  open: (around: BotItemsCallWrap) => BotItemsRemote,
+  /** Hears each write that succeeded, with what it returned. */
+  onWrite?: (op: BotItemsOp, result: unknown) => void
 ): TrackedBotItems {
   // Bumped as each write starts and settles; a load overlapping one is not kept.
   let generation = 0
@@ -38,7 +40,9 @@ export function trackDispatchLinks(
     generation++
     writing++
     try {
-      return await run()
+      const result = await run()
+      onWrite?.(op, result)
+      return result
     } finally {
       writing--
       generation++
