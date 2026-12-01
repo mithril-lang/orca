@@ -72,11 +72,12 @@ export class WorkareaLeaseRecorder {
     // Read now: the metadata is current at the event, not when the queue reaches it.
     const facts = this.deps.claimFacts(event)
     return this.serial(async () => {
-      const links = { ...facts.links }
-      for (const [key, value] of Object.entries(context?.links ?? {})) {
-        if (value !== null && value !== undefined) {
-          Reflect.set(links, key, value)
-        }
+      const extra = context?.links ?? {}
+      const links: WorkareaLinks = {
+        pr: extra.pr ?? facts.links.pr,
+        linear: extra.linear ?? facts.links.linear,
+        item: extra.item ?? facts.links.item,
+        dispatch: extra.dispatch ?? facts.links.dispatch
       }
       await this.append(
         workareaClaimRow(

@@ -169,7 +169,9 @@ function startLookup(
   scope: string,
   headOid: string | null,
   revisionScope: string,
-  lookup: () => Promise<HostedReviewInfo | null>
+  lookup: () => Promise<HostedReviewInfo | null>,
+  /** Hears every provider answer, synchronously, so settling gains no extra tick. */
+  onAnswer: (review: HostedReviewInfo | null) => void
 ): Promise<HostedReviewForBranchOutcome> {
   const startedAt = Date.now()
   const generation = scopeGeneration(scope)
@@ -220,6 +222,7 @@ function startLookup(
   void (async () => {
     try {
       const { value: review, answeredFromProviderCache } = await observeProviderRead(lookup)
+      onAnswer(review)
       // Generation invalidates pre-creation answers; without key ownership, stragglers must prove their result still outranks the cache.
       const stored =
         generation === scopeGeneration(scope) &&
@@ -269,14 +272,9 @@ export async function withHostedReviewBranchCache(
 export async function readHostedReviewBranchCache(
   identity: HostedReviewBranchCacheIdentity,
   options: HostedReviewBranchCacheOptions,
-  providerLookup: () => Promise<HostedReviewInfo | null>
+  lookup: () => Promise<HostedReviewInfo | null>
 ): Promise<HostedReviewForBranchOutcome> {
   const key = hostedReviewBranchCacheKey(identity)
-  const lookup = async () => {
-    const review = await providerLookup()
-    noteWorkareaHostedReview(identity, review)
-    return review
-  }
   const headOid = options.headOid
   // Sweep wall-clock deadlines before joining so suspended timers cannot pin a branch after sleep.
   expireOverdueInflight(Date.now())
@@ -333,7 +331,8 @@ export async function readHostedReviewBranchCache(
       hostedReviewRepoScope(identity.repoPath, identity.executionHostId),
       headOid,
       revisionScope,
-      lookup
+      lookup,
+      (review) => noteWorkareaHostedReview(identity, review)
     )
   )
 }

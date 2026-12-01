@@ -171,12 +171,9 @@ function parseRow(line: string): { event: string; path: string; links?: unknown 
 }
 
 function normalizeLinks(value: unknown): WorkareaLinks {
-  const record = typeof value === 'object' && value !== null ? value : {}
-  const read = (key: string): unknown => (key in record ? Reflect.get(record, key) : null)
-  const pr = read('pr')
-  const linear = read('linear')
-  const item = read('item')
-  const dispatch = read('dispatch')
+  const record: { pr?: unknown; linear?: unknown; item?: unknown; dispatch?: unknown } =
+    typeof value === 'object' && value !== null ? value : {}
+  const { pr, linear, item, dispatch } = record
   return {
     pr: typeof pr === 'string' ? pr : null,
     linear: typeof linear === 'string' ? linear : null,

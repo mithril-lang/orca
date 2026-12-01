@@ -28,7 +28,7 @@ async function releaseDone(store: BotItemsRemote, uids: readonly string[]): Prom
       continue
     }
     const links = await store.links(uid)
-    noteWorkareaItemDone(
+    await noteWorkareaItemDone(
       item.number,
       links.flatMap((link) => (link.kind === 'dispatch' ? [link.ref] : []))
     )

@@ -111,17 +111,18 @@ export function noteWorkareaHostedReview(
 /** Linear issue state types `completed` and `canceled` both close the issue's work. */
 export function noteWorkareaLinearIssueState(identifier: string, stateType: string): void {
   if (stateType === 'completed' || stateType === 'canceled') {
-    releaseWorkareaLinked({ linear: identifier })
+    void releaseWorkareaLinked({ linear: identifier })
   }
 }
 
 /** An Orca item moved to done: its number and the Dispatches it links release their leases. */
-export function noteWorkareaItemDone(item: number, dispatches: readonly string[]): void {
-  releaseWorkareaLinked({ item, dispatches })
+/** Resolves to how many leases it released. */
+export function noteWorkareaItemDone(item: number, dispatches: readonly string[]): Promise<number> {
+  return releaseWorkareaLinked({ item, dispatches })
 }
 
-function releaseWorkareaLinked(match: WorkareaLinkMatch): void {
-  void installed?.recorder.releaseLinked(match, 'issue-done')
+function releaseWorkareaLinked(match: WorkareaLinkMatch): Promise<number> {
+  return installed?.recorder.releaseLinked(match, 'issue-done') ?? Promise.resolve(0)
 }
 
 async function worktreePathsOnBranch(
