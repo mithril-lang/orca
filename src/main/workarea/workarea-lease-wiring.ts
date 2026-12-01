@@ -157,11 +157,12 @@ export function workareaClaimFactsFromMeta(
   return {
     bot: meta?.automationProvenance?.automationNameSnapshot ?? meta?.createdWithAgent ?? null,
     purpose,
-    links: workareaLinksFromMeta(meta, [comment, meta?.displayName ?? ''].join(' '))
+    links: workareaLinksFromMeta(meta)
   }
 }
 
-function workareaLinksFromMeta(meta: WorkareaMetaView | undefined, text: string): WorkareaLinks {
+// Links come only from structured metadata; an `Item N` in free text may name a different item.
+function workareaLinksFromMeta(meta: WorkareaMetaView | undefined): WorkareaLinks {
   const attachments = [
     ...(meta?.linkedWorkItem ? [meta.linkedWorkItem] : []),
     ...(meta?.linkedItems ?? [])
@@ -176,13 +177,7 @@ function workareaLinksFromMeta(meta: WorkareaMetaView | undefined, text: string)
   return {
     pr: pr ?? null,
     linear,
-    item: workareaItemNumber(text),
+    item: null,
     dispatch: null
   }
-}
-
-/** `Item 1372` as bots write it in a title, comment or spec. */
-export function workareaItemNumber(text: string): number | null {
-  const match = /\bItem\s*#?(\d+)\b/i.exec(text)
-  return match ? Number(match[1]) : null
 }

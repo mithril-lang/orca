@@ -100,7 +100,8 @@ describe('workarea lease hooks', () => {
       bot: 'codex',
       host: 'local',
       purpose: 'Fix login (Item 1372)',
-      links: { pr: 'https://github.com/o/r/pull/9', linear: 'ENG-42', item: 1372, dispatch: null },
+      // `Item 1372` in free text is not a link: it may name another item than the work's own.
+      links: { pr: 'https://github.com/o/r/pull/9', linear: 'ENG-42', item: null, dispatch: null },
       source: 'orca'
     })
   })

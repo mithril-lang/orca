@@ -1,10 +1,9 @@
 import type { RuntimeTerminalCreate } from '../../../../../../../../shared/terminal/runtime/runtime-terminal-create-contract'
 /** Create PTY worktrees agent-first; structured workers create sessions afterwards without startup agents. Setup/default tabs/lineage stay identical. */
 
-import {
-  noteWorkareaClaimContext,
-  workareaItemNumber
-} from '../../../../../../../workarea/workarea-lease-wiring'
+import { noteWorkareaClaimContext } from '../../../../../../../workarea/workarea-lease-wiring'
+import { warnWorkarea } from '../../../../../../../workarea/workarea-lease-recorder'
+import { BOT_ITEM_ORIGIN_PREFIX } from '../../../../bots-items-worker-origin'
 import type { AgentLaunchPreferences } from '../../../../../../../../shared/agent-session/lifecycle/operations/agent-session-host-authority'
 import type { TuiAgent } from '../../../../../../../../shared/agent-launch/catalog/tui-agent'
 import { suggestCreatureNameForPaths } from '../../../../../../../../shared/worktree/naming/worktree-name-suggestion'
@@ -136,6 +135,8 @@ export async function createWorkerWorktree(args: {
     from: string
     taskTitle?: string
     spec?: string
+    /** `bot-item:<uid>` from `worker-start --item`, already checked. */
+    origin?: string
   }
   agent: TuiAgent
   /** Structured creation skips startup agent and TUI trust presets: no PTY menu can consume its first paste. Setup/default tabs still run, matching renderer chat creates. */
@@ -154,6 +155,12 @@ export async function createWorkerWorktree(args: {
   const setupDecision = resolveUnattendedSetupDecision(
     await runtime.showRepo(target.repoSelector),
     params.setup
+  )
+  const claimContext = workerClaimContext(
+    dispatchId,
+    args.agent,
+    params,
+    await originItemNumber(runtime, params.origin)
   )
   let terminalCreation: RuntimeTerminalCreate | undefined
   db.recordWorkerStage({ dispatchId, stage: 'worktree_creating', effects })
@@ -175,7 +182,7 @@ export async function createWorkerWorktree(args: {
     createdWithAgent: args.agent,
     ...(args.promisedAgentChat ? { promisedAgentChat: true } : {}),
     onWorkspaceCreated: (worktreeId) => {
-      noteWorkareaClaimContext(worktreeId, workerClaimContext(dispatchId, args.agent, params))
+      noteWorkareaClaimContext(worktreeId, claimContext)
       args.onWorkspaceCreated?.(worktreeId)
     },
     ...(args.withAgentTerminal
@@ -269,19 +276,36 @@ export async function createWorkerWorktree(args: {
   }
 }
 
-/** The worker's lease names its Dispatch and, when the spec names one, its Item. */
+/** The worker's lease names its Dispatch and the Item its `--item` origin links; spec text is never parsed for one. */
 function workerClaimContext(
   dispatchId: string,
   agent: TuiAgent,
-  params: { taskTitle?: string; spec?: string; displayName?: string }
+  params: { taskTitle?: string; spec?: string; displayName?: string },
+  item: number | null
 ) {
-  const text = [params.taskTitle, params.spec].filter(Boolean).join('\n')
   const purpose = (params.taskTitle ?? params.spec ?? params.displayName ?? '')
     .split('\n')[0]!
     .trim()
   return {
     bot: agent,
     purpose: [purpose.slice(0, 160), dispatchId].filter(Boolean).join(' '),
-    links: { dispatch: dispatchId, item: workareaItemNumber(text) }
+    links: { dispatch: dispatchId, item }
+  }
+}
+
+/** A lookup failure only leaves the lease without an Item; it never fails the start. */
+async function originItemNumber(
+  runtime: OrcaRuntimeService,
+  origin: string | undefined
+): Promise<number | null> {
+  if (!origin?.startsWith(BOT_ITEM_ORIGIN_PREFIX)) {
+    return null
+  }
+  try {
+    const item = await runtime.botItems.store().get(origin.slice(BOT_ITEM_ORIGIN_PREFIX.length))
+    return item?.number ?? null
+  } catch (error) {
+    warnWorkarea(error)
+    return null
   }
 }
