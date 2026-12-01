@@ -1,11 +1,13 @@
 // `bots.github.*`: the host account's GitHub link and installs, as this host's own Orca account.
 import {
   BotGitHubDefaultBot,
+  BotGitHubShellToken,
   BotGitHubUnlink,
   BotGitHubUsers
 } from '../../../../shared/rpc-contract/bots-connector-setup-params'
 import { defineMethod } from '../core'
 import { withHostCloudClient } from './bots-slack'
+import { mintBotGitHubShellToken } from '../../../bots/bot-github-shell-token'
 
 export const BOT_GITHUB_METHODS = [
   defineMethod({
@@ -43,5 +45,11 @@ export const BOT_GITHUB_METHODS = [
     params: BotGitHubDefaultBot,
     handler: async ({ botId, userId }, context) =>
       withHostCloudClient(context, (client) => client.setGitHubDefaultBot(botId, userId))
+  }),
+  defineMethod({
+    name: 'bots.github.shellToken',
+    permission: 'workspace',
+    params: BotGitHubShellToken,
+    handler: mintBotGitHubShellToken
   })
 ]

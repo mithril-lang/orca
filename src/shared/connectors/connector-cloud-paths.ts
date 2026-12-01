@@ -19,7 +19,8 @@ export const CONNECTOR_PATHS = {
   // DELETE `…/workspaces/<id>` unlinks; GET `…/workspaces/<id>/members?q=`; PUT `…/default-bot`.
   linear: '/v1/connector/linear',
   // GET `${github}/state`; POST `…/connect` and `…/connect/redeem` (as for Linear);
-  // DELETE `…/link` unlinks; PUT `…/default-bot`; GET `…/users?q=<username>` finds a GitHub user.
+  // DELETE `…/link` unlinks; PUT `…/default-bot`; GET `…/users?q=<username>` finds a GitHub user;
+  // POST `…/shell-tokens` mints one repository-scoped installation token.
   github: '/v1/connector/github',
   // GET lists pending access requests; POST `…/redeem` {v:1, token} opens one from
   // orca://bot/access-request?t=<token>; POST `…/<request id>/decision` {v:1, decision} closes one.

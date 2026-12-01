@@ -44,6 +44,17 @@ const GitHubUserId = z.string().regex(GITHUB_ID_PATTERN).optional()
 export const BotGitHubDefaultBot = z.object({ botId: Id.nullable(), userId: GitHubUserId })
 export const BotGitHubUnlink = z.object({ userId: GitHubUserId })
 
+/** One repository-scoped installation token for the calling bot; the token never enters argv. */
+export const BotGitHubShellToken = z.object({
+  repository: z
+    .string()
+    .regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/)
+    .max(256),
+  callerSessionId: z.string().min(1).max(512).optional(),
+  botToken: z.string().min(1).max(2048).optional()
+})
+export type BotGitHubShellToken = z.infer<typeof BotGitHubShellToken>
+
 const Source = z.enum(CONNECTOR_CONNECT_SOURCES)
 /** `switchAccount` is "Not you?", which lets the person pick another account. */
 export const ConnectorConnectStart = z.object({ source: Source, switchAccount: z.boolean() })

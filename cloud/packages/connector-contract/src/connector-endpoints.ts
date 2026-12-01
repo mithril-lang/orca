@@ -30,6 +30,8 @@ export const CONNECTOR_PATHS = {
   // POST `${github}/connect` and `…/connect/redeem`, as for Linear. GET `${github}/state`; DELETE
   // `…/link` unlinks; PUT `…/default-bot` sets the bot the user's requests go to; GET
   // `…/users?q=<username>` finds a GitHub user by exact login, for a bot's Who can ask.
+  // POST `…/shell-tokens` exchanges this machine's connector identity for one repository-scoped,
+  // short-lived GitHub App installation token.
   github: '/v1/connector/github',
   // GET lists the account's pending access requests; POST `…/redeem` opens one from its link; POST
   // `…/<request id>/decision` closes one.
