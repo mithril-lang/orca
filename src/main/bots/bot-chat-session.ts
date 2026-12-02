@@ -35,7 +35,15 @@ import type { BotController } from './bot-controller'
 import type { TookOverNotice } from '../../shared/native-chat/took-over-notice'
 import type { AutomationRunMessage } from '../../shared/automations/automation-run-message'
 import { botStartOptions } from './bot-start-options'
+import { homedir } from 'node:os'
+import { join } from 'node:path'
 import { supportedStructuredSeedOptions } from '../runtime/agent-session/installation/structured-agent-runtime-metadata'
+import {
+  admitBotTurn,
+  mithrilOacAdmissionRunner,
+  ORCA_ADMISSION_BOT,
+  type AdmissionRunner
+} from '../orchestration/admission/mithril-oac-admission'
 
 export type BotChatHost = StructuredAgentTurnHost &
   BotHomeHost & {
@@ -59,6 +67,10 @@ export type BotChatDependencies = {
   closeChat: (
     sessionId: string
   ) => Promise<Pick<StructuredAgentSessionCloseOutcome, 'stopped' | 'reason'>>
+  /** Runs before any turn is delivered. Throws to refuse it. */
+  admitTurn?: (bot: Bot, path: string, sessionId: string) => Promise<void>
+  /** Test seam; production uses the enforced CLI runner. */
+  admitRunner?: AdmissionRunner
 }
 
 /** What Orca writes on an automation run's message: where what the bot learns came from, who did
@@ -171,6 +183,8 @@ export function botChatSessions(deps: BotChatDependencies) {
             ? { from }
             : {}
     const body = { ...botMessageBody(text, run), ...sender }
+    const bot = requireBot(botId)
+    await deps.admitTurn?.(bot, botFolderPath(bot), sessionId)
     const outcome = await sendAgentTurn({
       kind: 'structured-session',
       host: turnHost,
@@ -240,6 +254,10 @@ export function botChatSessions(deps: BotChatDependencies) {
 /** The selector native chat resolves a bot's home folder workspace by. */
 export function botWorkspaceSelector(bot: Pick<Bot, 'folderWorkspaceId'>): string {
   return `id:${folderWorkspaceKey(bot.folderWorkspaceId)}`
+}
+
+function botFolderPath(bot: Bot): string {
+  return join(homedir(), '.orca', 'bots', bot.folder)
 }
 
 /** Installs the native-chat host on first use. */
@@ -348,7 +366,10 @@ export function botOnAgent(bot: Bot, agent: BotAgent | undefined): Bot {
   return agent && agent !== bot.agent ? botOnSetup(bot, { agent }) : bot
 }
 
-export function runtimeBotChats(runtime: OrcaRuntimeService) {
+export function runtimeBotChats(
+  runtime: OrcaRuntimeService,
+  deps: Pick<BotChatDependencies, 'admitRunner' | 'admitTurn'> = {}
+) {
   return botChatSessions({
     bots: runtime.bots,
     host: () => requireStructuredHost(runtime),
@@ -362,6 +383,16 @@ export function runtimeBotChats(runtime: OrcaRuntimeService) {
         agent: bot.agent,
         activate: false
       }),
-    closeChat: (sessionId) => closeBotSession(runtime, sessionId)
+    closeChat: (sessionId) => closeBotSession(runtime, sessionId),
+    admitTurn:
+      deps.admitTurn ??
+      (async (bot, path, sessionId) => {
+        await admitBotTurn(deps.admitRunner ?? mithrilOacAdmissionRunner, {
+          botId: bot.id,
+          botName: ORCA_ADMISSION_BOT,
+          path,
+          sessionId
+        })
+      })
   })
 }

@@ -47,6 +47,11 @@ import {
   type EventRunOptions
 } from './automation-trigger-runs'
 import { runDueAutomations } from './automation-due-runs'
+import { admissionEnforcement } from '../../shared/orchestration/admission/admission-evidence'
+import {
+  createMithrilOacAdmissionRunner,
+  type AdmissionRequest
+} from '../orchestration/admission/mithril-oac-admission'
 
 const DEFAULT_TICK_MS = 60 * 1000
 
@@ -72,6 +77,7 @@ export class AutomationService {
   /** Other schedules on this tick, such as bots' Look around; called while the scheduler runs. */
   onTick: (() => void) | null = null
   private readonly publish: PublishAutomationsChanged | null
+  private readonly admit: ReturnType<typeof createMithrilOacAdmissionRunner>
   private readonly runs: AutomationRunWriter
   private readonly completionWatcher: AutomationRunCompletionWatcher | null
   /** Desktop automation traffic holds this lease to defer queued external probes. */
@@ -92,6 +98,7 @@ export class AutomationService {
       terminalObserver?: AutomationRunTerminalObserver
       onAutomationsChanged?: PublishAutomationsChanged
       runTerminalRetention?: (service: AutomationService) => RunTerminalRetention
+      admit?: ReturnType<typeof createMithrilOacAdmissionRunner>
     } = {}
   ) {
     this.store = store
@@ -104,6 +111,7 @@ export class AutomationService {
     this.onRunRefused = opts.onRunRefused ?? null
     this.chatDispatcher = opts.chatDispatcher ?? null
     this.publish = opts.onAutomationsChanged ?? null
+    this.admit = opts.admit ?? createMithrilOacAdmissionRunner()
     this.runs = createAutomationRunWriter(store, this.publish)
     this.completionWatcher = opts.terminalObserver
       ? new AutomationRunCompletionWatcher({
@@ -214,6 +222,10 @@ export class AutomationService {
     )
   }
 
+  private async runAdmission(request: AdmissionRequest) {
+    return this.admit(request, admissionEnforcement())
+  }
+
   async markDispatchResult(result: AutomationDispatchResult): Promise<AutomationRun> {
     const run = await this.runs.updateRun(result)
     clearAutomationDispatchTokens(run.automationId, run.id)
@@ -321,6 +333,7 @@ export class AutomationService {
           resolveTarget: (current) => this.resolveTarget(current),
           ...(this.onRunRefused ? { onRunRefused: this.onRunRefused } : {}),
           runPrecheck: () => this.runPrecheck(automation.id, run.id),
+          runAdmission: (request) => this.runAdmission(request),
           markDispatchResult: (result) => this.markDispatchResult(result),
           watchRun: (dispatched) => this.completionWatcher?.watch(dispatched)
         },

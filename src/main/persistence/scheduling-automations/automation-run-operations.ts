@@ -127,6 +127,7 @@ export function createAutomationRun(
     terminalPtyId: null,
     outputSnapshot: null,
     precheckResult: null,
+    admission: null,
     usage: null,
     error: null,
     startedAt: null,
@@ -246,6 +247,9 @@ export function updateAutomationRun(
     precheckResult: Object.hasOwn(result, 'precheckResult')
       ? normalizeAutomationPrecheckResult(result.precheckResult)
       : normalizeAutomationPrecheckResult(current.precheckResult),
+    admission: Object.hasOwn(result, 'admission')
+      ? (result.admission ?? null)
+      : (current.admission ?? null),
     usage: Object.hasOwn(result, 'usage') ? (result.usage ?? null) : (current.usage ?? null),
     error: result.error ?? null,
     ...resultErrorCodeFields(result, previous),

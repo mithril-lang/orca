@@ -108,6 +108,18 @@ describe('AutomationService prechecks', () => {
     )
     const dispatched: string[] = []
     const service = new AutomationService(store, {
+      admit: async () => ({
+        exitCode: 0,
+        admitted: true,
+        enforcement: 'enforce',
+        decision: 'admit',
+        rule: 'test-admit',
+        stdoutTail: '',
+        stderrTail: '',
+        startedAt: 1,
+        completedAt: 2,
+        error: null
+      }),
       tickMs: 60_000,
       allowRemoteHostScheduling: true,
       terminalLauncher: {

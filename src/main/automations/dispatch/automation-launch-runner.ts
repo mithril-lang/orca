@@ -1,5 +1,6 @@
 import type { Automation } from '../../../shared/automations/automation-definition'
 import type {
+  AutomationAdmissionEvidence,
   AutomationDispatchResult,
   AutomationPrecheckResult,
   AutomationRun
@@ -15,6 +16,12 @@ import {
   automationRunFailure,
   type AutomationRunFailure
 } from '../../../shared/automations/history/automation-run-failure-copy'
+import type { AdmissionEvidence } from '../../../shared/orchestration/admission/admission-evidence'
+import {
+  AdmissionRefusedError,
+  requireAdmission,
+  type AdmissionRequest
+} from '../../orchestration/admission/mithril-oac-admission'
 import { parseWslDistroHold } from '../../../shared/remote-runtime/wsl-hosts/wsl-distro-stopped-hold'
 
 type RunTarget = Extract<AutomationRunTargetResult, { ok: true }>
@@ -30,6 +37,8 @@ export type AutomationLaunchContext<Target extends RunTarget = RunTarget> = {
     run: Promise<AutomationRun>
   }
   runPrecheck: () => Promise<AutomationPrecheckResult | null>
+  runAdmission: (request: AdmissionRequest) => Promise<AdmissionEvidence>
+  onRunRefused?: (automation: Automation, error: string) => void
   markDispatchResult: (result: AutomationDispatchResult) => Promise<AutomationRun>
   watchRun: (run: AutomationRun) => void
 }
@@ -55,6 +64,26 @@ export async function runAutomationLaunch<Target extends RunTarget>(
   ctx: AutomationLaunchContext<Target>
 ): Promise<AutomationRun> {
   const { automation, run, target } = ctx
+  const admission = await ctx.runAdmission({
+    paths: [target.cwd],
+    actor: automation.bot ? 'bot' : 'worker',
+    spawnsWorkers: true,
+    dispatch: run.id
+  })
+  try {
+    requireAdmission(admission)
+  } catch (error) {
+    if (!(error instanceof AdmissionRefusedError)) {
+      throw error
+    }
+    ctx.onRunRefused?.(automation, error.message)
+    return ctx.transition({
+      status: 'skipped_unavailable',
+      workspaceId: automation.workspaceId,
+      admission,
+      error: error.message
+    }).run
+  }
   const precheckResult =
     run.trigger === 'scheduled' && automation.precheck ? await ctx.runPrecheck() : null
   if (precheckResult && !didAutomationPrecheckPass(precheckResult)) {
@@ -62,6 +91,7 @@ export async function runAutomationLaunch<Target extends RunTarget>(
       status: 'skipped_precheck',
       workspaceId: automation.workspaceId,
       precheckResult,
+      admission,
       error: formatAutomationPrecheckFailure(precheckResult)
     }).run
   }
@@ -85,6 +115,7 @@ export async function runAutomationLaunch<Target extends RunTarget>(
         ? { launchedAt: dispatchedAt }
         : {}),
       ...(automation.surface === 'chat' ? { dispatchedAt, precheckResult } : {}),
+      admission,
       ...(refusal ?? { error: describeDispatchError(error) })
     }).run
   }
@@ -94,7 +125,8 @@ export async function runAutomationLaunch<Target extends RunTarget>(
     const linked = ctx.transition({
       status: 'dispatching',
       ...launchRunTarget,
-      launchedAt: dispatchedAt
+      launchedAt: dispatchedAt,
+      admission
     })
     if (!linked.applied) {
       return linked.run
@@ -108,7 +140,8 @@ export async function runAutomationLaunch<Target extends RunTarget>(
         status: 'dispatch_failed',
         ...launchRunTarget,
         launchedAt: dispatchedAt,
-        error
+        error,
+        admission
       }).run
     }
   }
@@ -119,6 +152,7 @@ export async function runAutomationLaunch<Target extends RunTarget>(
     ...launchRunTarget,
     // Watched completions omit the precheck result.
     ...(precheckResult ? { precheckResult } : {}),
+    admission,
     ...(launch.setupSkippedReason ? { setupSkippedReason: launch.setupSkippedReason } : {}),
     ...(launch.setupSkippedContent ? { setupSkippedContent: launch.setupSkippedContent } : {}),
     error: null
@@ -133,6 +167,7 @@ export async function runAutomationLaunch<Target extends RunTarget>(
       ...launchRunTarget,
       status: 'dispatched',
       dispatchedAt,
+      admission,
       error: null
     })
   } else {
@@ -144,6 +179,7 @@ export async function runAutomationLaunch<Target extends RunTarget>(
             status: completion.status,
             ...launchRunTarget,
             precheckResult,
+            admission,
             outputSnapshot: completion.outputSnapshot ?? null,
             error: completion.error ?? null,
             errorCode: completion.errorCode ?? null,
@@ -154,6 +190,7 @@ export async function runAutomationLaunch<Target extends RunTarget>(
             runId: run.id,
             status: 'dispatch_failed',
             ...launchRunTarget,
+            admission,
             error: describeDispatchError(error)
           })
       )

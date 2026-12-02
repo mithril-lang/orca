@@ -64,6 +64,18 @@ function setup(store: Store) {
   clock.mockRestore()
   const service = new AutomationService(store, {
     tickMs: 60_000,
+    admit: async () => ({
+      exitCode: 0,
+      admitted: true,
+      enforcement: 'enforce',
+      decision: 'admit',
+      rule: 'test-admit',
+      stdoutTail: '',
+      stderrTail: '',
+      startedAt: 1,
+      completedAt: 2,
+      error: null
+    }),
     botDispatcher: createBotAutomationDispatcher(fakeSessions(), fakeResults().results)
   })
   const deps = (overrides: Partial<OwnPrGuardDeps> = {}): OwnPrGuardDeps => ({
