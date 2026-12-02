@@ -1,6 +1,7 @@
 import { BranchSwitchCollisionError } from '../../../git/worktrees/checkout/branch-switch-target'
 import { CapacityRefusedError } from '../../orchestration/capacity/capacity-refused-error'
 import { BotItemError } from '../../../bots/bot-item-error'
+import { BotChatArchiveRefusal } from '../../../bots/bot-chat-archive-refusal'
 import { AgentConversationRefusal } from '../../agent-conversations/agent-conversation-refusal'
 import { SparsePresetValidationError } from '../../../../shared/worktree/creation/sparse-preset-failure'
 import {
@@ -181,7 +182,7 @@ export function mapRuntimeError(id: string, meta: RpcEnvelopeMeta, error: unknow
   if (error instanceof BotItemError || error instanceof CapacityRefusedError) {
     return errorResponse(id, meta, error.code, message, error.data)
   }
-  if (error instanceof AgentConversationRefusal) {
+  if (error instanceof AgentConversationRefusal || error instanceof BotChatArchiveRefusal) {
     return errorResponse(id, meta, error.code, message)
   }
   // A recipe workspace removal keeps its environment's own code (archive hook, PTY stop, selector).

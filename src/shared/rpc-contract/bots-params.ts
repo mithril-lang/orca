@@ -265,6 +265,21 @@ export const BotChats = z.object({
   all: OptionalBoolean
 })
 
+/** One of a bot's individual chats, by the id `bots.chats` lists it under; `bot` is a name or id,
+ *  else the calling chat's bot. `probe`: only answer that this host archives chats. */
+export const BotChatArchive = z.object({
+  bot: OptionalString,
+  chatId: requiredString('Missing chat id'),
+  callerSessionId: OptionalString,
+  probe: OptionalBoolean
+})
+
+export const BotChatRestore = z.object({
+  bot: OptionalString,
+  chatId: requiredString('Missing chat id'),
+  callerSessionId: OptionalString
+})
+
 /** Every bot with what it is for; run from a bot's chat, that bot is marked as itself. */
 /** `allComputers`: the paired servers' bots too, after this host's own; `withoutChats`: no Chats
  *  line, so no bot's chats are read. */

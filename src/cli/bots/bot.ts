@@ -7,7 +7,7 @@ import {
 } from '../../shared/bot-roster'
 import type { BotConnectors } from '../../shared/bot-event-sources'
 import type { CommandHandler, HandlerContext } from '../dispatch/dispatch'
-import { getOptionalStringFlag } from '../arguments/flags'
+import { getOptionalStringFlag, getRequiredStringFlag } from '../arguments/flags'
 import { printResult } from '../output/command-result-output'
 import { RuntimeClientError } from '../runtime/connection/types'
 import { callerChat } from '../automations/automation-caller-chat'
@@ -115,6 +115,22 @@ export const BOT_HANDLERS: Record<string, CommandHandler> = {
     })
     printResult(result, json, (value) => formatBotChats(value))
   },
+  'bot chats archive': async ({ flags, client, json }) => {
+    const result = await callBots<{ chatId: string }>(client, 'bots.chats.archive', {
+      ...callerChat(),
+      ...botChatSelector(flags),
+      chatId: getRequiredStringFlag(flags, 'chat-id')
+    })
+    printResult(result, json, (value) => `Archived chat ${value.chatId}.`)
+  },
+  'bot chats restore': async ({ flags, client, json }) => {
+    const result = await callBots<{ chatId: string }>(client, 'bots.chats.restore', {
+      ...callerChat(),
+      ...botChatSelector(flags),
+      chatId: getRequiredStringFlag(flags, 'chat-id')
+    })
+    printResult(result, json, (value) => `Restored chat ${value.chatId}.`)
+  },
   'bot list': async ({ client, json }) => {
     const result = await client.call<{ bots: BotRosterEntry[]; unreachable?: { name: string }[] }>(
       'bots.roster',
@@ -131,4 +147,10 @@ export const BOT_HANDLERS: Record<string, CommandHandler> = {
           )
     })
   }
+}
+
+/** The host resolves `--bot` by name or id, so no `bots.list` round trip. */
+function botChatSelector(flags: Map<string, string | boolean>): { bot?: string } {
+  const bot = getOptionalStringFlag(flags, 'bot')
+  return bot ? { bot } : {}
 }
