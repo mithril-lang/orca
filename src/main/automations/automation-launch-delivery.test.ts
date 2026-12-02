@@ -33,6 +33,18 @@ async function heldLaunch(hold: 'launch' | 'delivery') {
   const reached = new Promise<void>((resolve) => (reach = resolve))
   const service = new AutomationService(store, {
     tickMs: 60_000,
+    admit: async () => ({
+      exitCode: 0,
+      admitted: true,
+      enforcement: 'enforce',
+      decision: 'admit',
+      rule: 'test-admit',
+      stdoutTail: '',
+      stderrTail: '',
+      startedAt: 1,
+      completedAt: 2,
+      error: null
+    }),
     allowRemoteHostScheduling: true,
     terminalLauncher: {
       launch: async () => {

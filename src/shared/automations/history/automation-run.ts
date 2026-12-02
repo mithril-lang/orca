@@ -110,6 +110,20 @@ export type AutomationPrecheckResult = {
   completedAt: number
 }
 
+/** Result of the mandatory ontology admission immediately before an automation launch. */
+export type AutomationAdmissionEvidence = {
+  exitCode: number | null
+  admitted: boolean
+  enforcement: 'enforce' | 'warn'
+  decision: 'admit' | 'defer' | 'refuse' | 'unavailable'
+  rule: string | null
+  stdoutTail: string
+  stderrTail: string
+  startedAt: number
+  completedAt: number
+  error: string | null
+}
+
 export type AutomationRun = {
   id: string
   automationId: string
@@ -131,6 +145,8 @@ export type AutomationRun = {
   terminalPtyId: string | null
   outputSnapshot: AutomationRunOutputSnapshot | null
   precheckResult: AutomationPrecheckResult | null
+  /** Admission evidence; absent on runs started before mandatory admission. */
+  admission?: AutomationAdmissionEvidence | null
   usage: AutomationRunUsage | null
   error: string | null
   /** Localizes `error`; old records omit it and clients show `error` as stored. */
@@ -187,6 +203,7 @@ export type AutomationDispatchResult = Pick<AutomationRun, 'handledInTurn'> & {
   terminalPtyId?: string | null
   outputSnapshot?: AutomationRunOutputSnapshot | null
   precheckResult?: AutomationPrecheckResult | null
+  admission?: AutomationAdmissionEvidence | null
   usage?: AutomationRunUsage | null
   error?: string | null
   errorCode?: string | null

@@ -1,6 +1,7 @@
 import { stopHelperAfterStart } from './worker-stop'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import type { z } from 'zod'
+import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import type { RpcContext } from '../../../core'
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 import { startFederatedWorker } from '../../../../orchestration/legacy-remote-home/federated-worker-start'
@@ -31,11 +32,19 @@ import { resolveDispatchCreator } from '../runs/dispatch-creator'
 import { checkedWorkerOrigin } from '../../bots-items-worker-origin'
 import { admitLocalWorkerStart } from './start/admission/worker-start-capacity'
 import { capacityGateFor } from '../../../../orchestration/capacity/runtime-capacity-gate'
+import { admissionEnforcement } from '../../../../../../shared/orchestration/admission/admission-evidence'
+import {
+  AdmissionRefusedError,
+  mithrilOacAdmissionRunner,
+  ORCA_ADMISSION_BOT,
+  requireAdmission
+} from '../../../../../orchestration/admission/mithril-oac-admission'
 
 type WorkerStartContext = Pick<
   RpcContext,
   'runtime' | 'orchestrationMutation' | 'orchestrationCompatibilityEvidence' | 'orchestrationCaller'
->
+> &
+  Pick<RpcContext, 'admissionRunner'>
 
 export const ORCHESTRATION_WORKER_START_METHODS = [
   defineOrchestrationMethod({
@@ -87,6 +96,38 @@ export async function startWorker(
   const { params, followUp, coordinator, bindRun, helperCreator, taskDeps, existingTask, withRun } =
     prepared
   const db = runtime.getOrchestrationDb()
+  const admissionPaths = await resolveWorkerAdmissionPaths(
+    runtime,
+    orchestrationCaller && 'workspaceId' in orchestrationCaller
+      ? orchestrationCaller.workspaceId
+      : undefined,
+    params
+  )
+  const runAdmission = ctx.admissionRunner ?? mithrilOacAdmissionRunner
+  const admission = await runAdmission(
+    {
+      bot: ORCA_ADMISSION_BOT,
+      actor: 'session',
+      paths: admissionPaths,
+      spawnsWorkers: true,
+      running: true,
+      ...(orchestrationCaller?.orcaSessionId
+        ? { actorSessionId: orchestrationCaller.orcaSessionId }
+        : {})
+    },
+    admissionEnforcement()
+  )
+  try {
+    requireAdmission(admission)
+  } catch (error) {
+    if (!(error instanceof AdmissionRefusedError)) {
+      throw error
+    }
+    throw new OrchestrationError('admission_refused', error.message, {
+      effectsApplied: false,
+      admission: error.evidence
+    })
+  }
   const mode = decideWorkerStartMode({
     params,
     settings: readWorkerStartModeSettings(runtime)
@@ -145,6 +186,41 @@ export async function startWorker(
       }
     }
   })
+}
+
+async function resolveWorkerAdmissionPaths(
+  runtime: OrcaRuntimeService,
+  coordinatorWorkspaceId: string | undefined,
+  params: z.infer<typeof WorkerStartParams>
+): Promise<string[]> {
+  const worktree = params.worktree
+  const selector =
+    worktree === 'current' || worktree === undefined
+      ? coordinatorWorkspaceId
+        ? `id:${coordinatorWorkspaceId}`
+        : undefined
+      : worktree === 'new-child'
+        ? coordinatorWorkspaceId
+          ? `id:${coordinatorWorkspaceId}`
+          : undefined
+        : worktree.startsWith('path:')
+          ? worktree
+          : worktree.startsWith('id:')
+            ? worktree
+            : undefined
+  if (selector?.startsWith('path:')) {
+    return [selector.slice('path:'.length)]
+  }
+  if (selector) {
+    return [(await runtime.showTerminalWorkspaceLaunchScope(selector)).path]
+  }
+  if (worktree === 'new-top-level' && params.repo) {
+    return [(await runtime.showRepo(params.repo)).path]
+  }
+  if (!worktree && params.repo) {
+    return [(await runtime.showRepo(params.repo)).path]
+  }
+  return []
 }
 
 /** What every start checks and binds before it is placed, here or on a paired server. */

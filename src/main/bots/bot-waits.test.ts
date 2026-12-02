@@ -56,6 +56,18 @@ function setup(store: Store) {
   const { results, endTurn } = fakeResults()
   const service = new AutomationService(store, {
     tickMs: 60_000,
+    admit: async () => ({
+      exitCode: 0,
+      admitted: true,
+      enforcement: 'enforce',
+      decision: 'admit',
+      rule: 'test-admit',
+      stdoutTail: '',
+      stderrTail: '',
+      startedAt: 1,
+      completedAt: 2,
+      error: null
+    }),
     botDispatcher: createBotAutomationDispatcher(sessions, results)
   })
   // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: a wait reads only these.

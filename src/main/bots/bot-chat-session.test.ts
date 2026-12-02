@@ -47,7 +47,10 @@ type FakeChat = {
   visible: boolean
 }
 
-function setup(initial: Bot = makeBot()) {
+function setup(
+  initial: Bot = makeBot(),
+  admitTurn?: (bot: Bot, path: string, sessionId: string) => Promise<void>
+) {
   let bot = initial
   // Chats the host knows, by session id: the provider each runs, its name, and whether its tab shows.
   const records = new Map<string, FakeChat>()
@@ -106,7 +109,8 @@ function setup(initial: Bot = makeBot()) {
     host: async () => host as unknown as BotChatHost,
     createChat,
     showTab,
-    closeChat
+    closeChat,
+    ...(admitTurn ? { admitTurn } : {})
   })
   return {
     chats,
@@ -263,6 +267,21 @@ describe('bot Chat', () => {
         body: { kind: 'message', role: 'user', blocks: [{ type: 'text', text: 'hello' }] }
       })
     )
+  })
+
+  it('refuses before sending when turn admission does not admit', async () => {
+    const admitTurn = vi.fn(async () => {
+      throw new Error('admission refused')
+    })
+    const { chats, host } = setup(undefined, admitTurn)
+
+    await expect(chats.sendToChat('bot-1', 'hello')).rejects.toThrow('admission refused')
+    expect(admitTurn).toHaveBeenCalledWith(
+      expect.objectContaining({ id: 'bot-1' }),
+      expect.stringContaining('/.orca/bots/reviewer'),
+      expect.any(String)
+    )
+    expect(host.send).not.toHaveBeenCalled()
   })
 
   it("marks Orca's first turn to a new bot as its own, not the person's", async () => {

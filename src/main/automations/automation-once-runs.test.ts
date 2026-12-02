@@ -88,6 +88,18 @@ function setup(
   const { results, endTurn } = fakeResults()
   const service = new AutomationService(store, {
     tickMs: 60_000,
+    admit: async () => ({
+      exitCode: 0,
+      admitted: true,
+      enforcement: 'enforce',
+      decision: 'admit',
+      rule: 'test-admit',
+      stdoutTail: '',
+      stderrTail: '',
+      startedAt: 1,
+      completedAt: 2,
+      error: null
+    }),
     botDispatcher: createBotAutomationDispatcher(sessions, results)
   })
   const once = {

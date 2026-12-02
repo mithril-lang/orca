@@ -17,6 +17,7 @@ import {
   TICK_MS,
   tickAt
 } from './testing/automation-service-tick.test-fixture'
+import type { AdmissionRunner } from '../orchestration/admission/mithril-oac-admission'
 
 // These tests write times on the host's clock, so the automation lives in the host's zone.
 const HOST_TIMEZONE = Intl.DateTimeFormat().resolvedOptions().timeZone
@@ -196,6 +197,42 @@ describe('AutomationService', () => {
     service.stop()
   })
 
+  it('records a failed admission and never launches the automation', async () => {
+    vi.setSystemTime(new Date('2026-05-13T08:00:00'))
+    const store = await createStore()
+    store.addRepo(makeRepo())
+    const automation = store.createAutomation(dailyAt9('Admission blocked'))
+    const launch = vi.fn(async () => LAUNCHED)
+    const admit: AdmissionRunner = async () => ({
+      exitCode: 3,
+      admitted: false,
+      enforcement: 'enforce',
+      decision: 'refuse',
+      rule: 'storage-unmounted',
+      stdoutTail: '',
+      stderrTail: '',
+      startedAt: 1,
+      completedAt: 2,
+      error: null
+    })
+    const service = startedAutomationService(store, launch, admit)
+
+    await tickAt('2026-05-13T09:01:00')
+    await vi.waitFor(() =>
+      expect(store.listAutomationRuns(automation.id)[0]?.status).toBe('skipped_unavailable')
+    )
+    expect(store.listAutomationRuns(automation.id)[0]).toMatchObject({
+      admission: {
+        decision: 'refuse',
+        admitted: false,
+        enforcement: 'enforce',
+        rule: 'storage-unmounted'
+      }
+    })
+    expect(launch).not.toHaveBeenCalled()
+    service.stop()
+  })
+
   it('fails a retained pending run at startup before catch-up could launch it', async () => {
     vi.setSystemTime(new Date('2026-05-13T08:00:00'))
     const store = await createStore()
@@ -207,6 +244,18 @@ describe('AutomationService', () => {
     const launch = vi.fn(async () => LAUNCHED)
     const service = new AutomationService(store, {
       tickMs: TICK_MS,
+      admit: async () => ({
+        exitCode: 0,
+        admitted: true,
+        enforcement: 'enforce',
+        decision: 'admit',
+        rule: 'test-admit',
+        stdoutTail: '',
+        stderrTail: '',
+        startedAt: 1,
+        completedAt: 2,
+        error: null
+      }),
       terminalLauncher: { launch, available: () => true },
       terminalObserver: {
         resolveRunTerminal: () => null,

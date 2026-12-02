@@ -77,6 +77,18 @@ function seedAutomation(store: Store, precheck = false): Automation {
 function attachedService(store: Store, publish = vi.fn()): AutomationService {
   const service = new AutomationService(store, {
     tickMs: 60_000,
+    admit: async () => ({
+      exitCode: 0,
+      admitted: true,
+      enforcement: 'enforce',
+      decision: 'admit',
+      rule: 'test-admit',
+      stdoutTail: '',
+      stderrTail: '',
+      startedAt: 1,
+      completedAt: 2,
+      error: null
+    }),
     onAutomationsChanged: publish,
     terminalLauncher: { launch: vi.fn(), available: () => true }
   })

@@ -40,7 +40,22 @@ vi.mock('electron', () => ({
 }))
 
 function serviceWith(store: Store, botDispatcher: AutomationBotLauncher) {
-  const service = new AutomationService(store, { tickMs: 60_000, botDispatcher })
+  const service = new AutomationService(store, {
+    tickMs: 60_000,
+    botDispatcher,
+    admit: async () => ({
+      exitCode: 0,
+      admitted: true,
+      enforcement: 'enforce',
+      decision: 'admit',
+      rule: 'test-admit',
+      stdoutTail: '',
+      stderrTail: '',
+      startedAt: 1,
+      completedAt: 2,
+      error: null
+    })
+  })
   service.start()
   return { service }
 }
@@ -332,6 +347,18 @@ describe('bot automations', () => {
       chatSessionId: 'session-1'
     })
     const service = new AutomationService(store, {
+      admit: async () => ({
+        exitCode: 0,
+        admitted: true,
+        enforcement: 'enforce',
+        decision: 'admit',
+        rule: 'test-admit',
+        stdoutTail: '',
+        stderrTail: '',
+        startedAt: 1,
+        completedAt: 2,
+        error: null
+      }),
       terminalObserver: {
         resolveRunTerminal: () => null,
         observeCompletion: vi.fn()

@@ -53,6 +53,18 @@ describe('automation background writer durability', () => {
       return launch
     })
     const service = new AutomationService(store, {
+      admit: async () => ({
+        exitCode: 0,
+        admitted: true,
+        enforcement: 'enforce',
+        decision: 'admit',
+        rule: 'test-admit',
+        stdoutTail: '',
+        stderrTail: '',
+        startedAt: 1,
+        completedAt: 2,
+        error: null
+      }),
       terminalLauncher: { launch: dispatcher, available: () => true }
     })
     try {

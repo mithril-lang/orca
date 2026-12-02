@@ -44,6 +44,7 @@ import type {
   ExchangePairingTicketParams,
   ExchangePairingTicketResult
 } from '../../../shared/remote-runtime/pairing/ticket-exchange-contract'
+import type { AdmissionRunner } from '../../orchestration/admission/mithril-oac-admission'
 
 // Bind key rotation to the authenticated socket so callers can re-key only themselves.
 export type DeviceSelfRpcContext = {
@@ -127,6 +128,8 @@ export type LegacyCoordinatorAuthorityProof = Readonly<{
 
 export type RpcContext = {
   runtime: OrcaRuntimeService
+  /** Test seam for the ontology gate; production omits it and uses the enforced CLI runner. */
+  admissionRunner?: AdmissionRunner
   // Release long-poll handlers immediately when the client disconnects.
   signal?: AbortSignal
   // Cleanup is socket-scoped so sibling sockets sharing a device token survive.

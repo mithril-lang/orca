@@ -6,6 +6,8 @@ import type { OrcaRuntimeService } from '../../../../../orca-runtime'
 import '../../../../../../../shared/orca-profiles/constants'
 import '../../../../../orchestration/workers/launch/worker-dispatch-preamble'
 
+const admissionMock = vi.hoisted(() => vi.fn())
+
 describe('orchestration RPC methods', () => {
   const h = createOrchestrationRpcHarness()
   const { coordinatorPaneKey } = h
@@ -15,14 +17,27 @@ describe('orchestration RPC methods', () => {
 
   function setup(withBoundRun = true): void {
     ;({ db, runtime, ctx } = h.setup(withBoundRun))
+    admissionMock.mockReset().mockResolvedValue({
+      exitCode: 0,
+      admitted: true,
+      enforcement: 'enforce',
+      decision: 'admit',
+      rule: 'test-admit',
+      stdoutTail: '',
+      stderrTail: '',
+      startedAt: 1,
+      completedAt: 2,
+      error: null
+    })
+    ctx = { ...ctx, admissionRunner: admissionMock }
   }
 
   afterEach(() => {
     h.cleanup()
   })
 
-  async function call(name: string, params: Record<string, unknown>) {
-    return h.call(name, params, ctx)
+  async function call(name: string, params: Record<string, unknown>, context: RpcContext = ctx) {
+    return h.call(name, params, context)
   }
 
   describe('composed workers', () => {
@@ -144,6 +159,36 @@ describe('orchestration RPC methods', () => {
       const run = { id: bound?.id, objective: 'Audit the parser' }
       expect(first).toMatchObject({ state: 'ready', run: { ...run, created: true } })
       expect(await start()).toMatchObject({ run: { ...run, created: false } })
+    })
+
+    it('refuses before binding a Run when ontology admission does not admit', async () => {
+      setup(false)
+      mockCurrentWorkerStart()
+      admissionMock.mockResolvedValue({
+        exitCode: 2,
+        admitted: false,
+        enforcement: 'enforce',
+        decision: 'defer',
+        rule: 'capacity-full',
+        stdoutTail: '',
+        stderrTail: '',
+        startedAt: 1,
+        completedAt: 2,
+        error: null
+      })
+      await expect(
+        call('orchestration.workerStart', {
+          spec: 'must not bind a Run',
+          from: 'term_coord',
+          agent: 'codex'
+        })
+      ).rejects.toMatchObject({ code: 'admission_refused', data: { effectsApplied: false } })
+      expect(db.listRuns().runs.filter((run) => run.legacy === 0)).toEqual([])
+      expect(runtime.createTerminal).not.toHaveBeenCalled()
+      expect(admissionMock).toHaveBeenCalledWith(
+        expect.objectContaining({ bot: 'Platform Engineering', spawnsWorkers: true }),
+        'enforce'
+      )
     })
 
     it('creates no Run when an unbound coordinator start fails preflight', async () => {

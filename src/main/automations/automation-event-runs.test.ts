@@ -60,6 +60,18 @@ function setup(store: Store, options: { paused?: boolean } = {}) {
   const { results, endTurn } = fakeResults()
   const service = new AutomationService(store, {
     tickMs: 60_000,
+    admit: async () => ({
+      exitCode: 0,
+      admitted: true,
+      enforcement: 'enforce',
+      decision: 'admit',
+      rule: 'test-admit',
+      stdoutTail: '',
+      stderrTail: '',
+      startedAt: 1,
+      completedAt: 2,
+      error: null
+    }),
     botDispatcher: createBotAutomationDispatcher(sessions, results)
   })
   return { bot, automation, sessions, endTurn, service }
@@ -367,6 +379,18 @@ describe('event trigger validation', () => {
       const adopt = vi.fn<BotRunThreads['adopt']>(() => true)
       const service = new AutomationService(store, {
         tickMs: 60_000,
+        admit: async () => ({
+          exitCode: 0,
+          admitted: true,
+          enforcement: 'enforce',
+          decision: 'admit',
+          rule: 'test-admit',
+          stdoutTail: '',
+          stderrTail: '',
+          startedAt: 1,
+          completedAt: 2,
+          error: null
+        }),
         botDispatcher: createBotAutomationDispatcher(sessions, results, { adopt })
       })
       return { bot, automation, results, endTurn, adopt, service }
