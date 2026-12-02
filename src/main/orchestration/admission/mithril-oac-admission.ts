@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { runProcess } from '@orca/process-host'
 import type {
   AdmissionEnforcement,
   AdmissionEvidence
@@ -48,9 +48,10 @@ export class AdmissionRefusedError extends Error {
 const tail = (value: string): string => value.slice(-MAX_EVIDENCE_OUTPUT)
 
 /** A binary path is already executable; an explicit CLI is a source entry for Node. */
-function nodeInvocation(
-  options: { executable?: string; cli?: string }
-): { executable: string; args: string[] } {
+function nodeInvocation(options: { executable?: string; cli?: string }): {
+  executable: string
+  args: string[]
+} {
   const explicitBinary = options.executable ?? process.env.MITHRIL_OAC
   const explicitCli = options.cli ?? process.env.MITHRIL_OAC_CLI
   if (explicitBinary && !explicitCli) {
@@ -58,36 +59,48 @@ function nodeInvocation(
   }
   if (explicitCli) {
     const electron = Boolean(process.versions.electron)
-    return { executable: process.execPath, args: electron ? ['--run-as-node', explicitCli] : [explicitCli] }
+    return {
+      executable: process.execPath,
+      args: electron ? ['--run-as-node', explicitCli] : [explicitCli]
+    }
   }
   return { executable: 'mithril-oac', args: [] }
 }
 
-function execute(
+async function execute(
   executable: string,
   args: readonly string[],
   timeoutMs: number
 ): Promise<AdmissionCommandResult> {
-  return new Promise((resolve) => {
-    execFile(
-      executable,
-      [...args],
-      { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
-      (error, stdout, stderr) => {
-        const failure = error as (NodeJS.ErrnoException & { killed?: boolean }) | null
-        resolve({
-          exitCode: typeof failure?.code === 'number' ? failure.code : failure ? null : 0,
-          stdout: String(stdout),
-          stderr: String(stderr),
-          error: failure
-            ? failure.killed
-              ? `admission timed out after ${timeoutMs}ms`
-              : failure.message
-            : null
-        })
-      }
-    )
-  })
+  try {
+    const result = await runProcess({
+      program: executable,
+      args,
+      timeoutMs,
+      maxOutputBytes: 8 * 1024 * 1024,
+      killOnOutputLimit: true
+    })
+    const error = result.outputTruncated
+      ? 'admission output exceeded its capture limit'
+      : result.timedOut
+        ? `admission timed out after ${timeoutMs}ms`
+        : result.signal
+          ? `admission terminated by ${result.signal}`
+          : null
+    return {
+      exitCode: error ? null : result.code,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      error
+    }
+  } catch (error) {
+    return {
+      exitCode: null,
+      stdout: '',
+      stderr: '',
+      error: error instanceof Error ? error.message : String(error)
+    }
+  }
 }
 
 /** The only Orca-side interpreter for the shared admission contract. */
@@ -124,9 +137,7 @@ export function createMithrilOacAdmissionRunner(
     const completedAt = Date.now()
     const parsed = parseAdmissionOutput(ran.stdout)
     const decision =
-      parsed?.decision === 'admit' ||
-      parsed?.decision === 'defer' ||
-      parsed?.decision === 'refuse'
+      parsed?.decision === 'admit' || parsed?.decision === 'defer' || parsed?.decision === 'refuse'
         ? parsed.decision
         : 'unavailable'
     return {
@@ -150,10 +161,8 @@ export function parseAdmissionOutput(stdout: string): {
   rule?: unknown
 } | null {
   const lines = stdout.trim().split(/\r?\n/gu)
-  const starts = lines.flatMap((line, index) =>
-    /^\s*\{/u.test(line) ? [index] : []
-  )
-  for (const start of starts.reverse()) {
+  const starts = lines.flatMap((line, index) => (/^\s*\{/u.test(line) ? [index] : []))
+  for (const start of starts.toReversed()) {
     try {
       const parsed = JSON.parse(lines.slice(start).join('\n')) as unknown
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {

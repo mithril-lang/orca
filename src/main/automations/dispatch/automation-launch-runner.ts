@@ -1,6 +1,5 @@
 import type { Automation } from '../../../shared/automations/automation-definition'
 import type {
-  AutomationAdmissionEvidence,
   AutomationDispatchResult,
   AutomationPrecheckResult,
   AutomationRun
