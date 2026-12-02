@@ -19,7 +19,10 @@ const HOME = '11111111-1111-4111-8111-111111111111'
 const CHAT = '22222222-2222-4222-8222-222222222222'
 const OTHER_BOT_CHAT = '33333333-3333-4333-8333-333333333333'
 
-const host = vi.hoisted(() => ({ current: null as unknown, work: 'idle' as 'idle' | 'busy' }))
+const host = vi.hoisted(() => {
+  const state: { current: unknown; work: 'idle' | 'busy' } = { current: null, work: 'idle' }
+  return state
+})
 vi.mock(
   '../native-chat/agent-session-wire/host/structured-agent-session-registry',
   async (importOriginal) => ({
@@ -150,6 +153,7 @@ describe("archiving a bot's chat", () => {
             data: { text: 'Ship it' },
             createdAt: 1
           },
+          // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: item mail reads only the uid, number and title of an owner's comment.
           item: { uid: 'item', number: 1, title: 'Release', chatId: CHAT } as never
         }
       ]
