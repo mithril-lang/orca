@@ -60,6 +60,8 @@ export const BotAgentReadSchema = lazyZodSchema(() =>
 
 export const BOT_NAME_MAX_LENGTH = 64
 export const BOT_HANDED_PAIRED_WORKSPACES_MAX = 50
+/** Maximum archived chats per bot. Restore a chat to free a slot. */
+export const BOT_ARCHIVED_CHATS_MAX = 200
 export const BOT_MAX_MEMBERS = 200
 
 const BotNameText = lazyZodSchema(() =>
@@ -230,6 +232,13 @@ export const BotSchema = lazyZodSchema(() =>
         })
       )
       .max(BOT_HANDED_PAIRED_WORKSPACES_MAX)
+      .optional()
+      .catch(undefined),
+    /** Chats `bots.chats.archive` closed, by the id `bots.chats` lists, newest last: only these restore,
+     *  so an earlier Home Chat or a chat ended another way stays closed. Older hosts drop it. */
+    archivedChats: z
+      .array(z.string().min(1))
+      .max(BOT_ARCHIVED_CHATS_MAX)
       .optional()
       .catch(undefined),
     /** Its waits cancelled before they ended, newest last. */

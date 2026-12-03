@@ -1,5 +1,6 @@
 // `--to bot:<name> --chat <id>`: mail to one of a bot's chats, which then routes as that chat's
 // session address does; `--chat new` starts a new chat for it.
+import { bareBotChatId } from '../../../../../../shared/bots/bot-chat-row'
 import { botOfAddress, parseBotAddress } from '../../../../../../shared/bot-roster'
 import {
   formatOrcaSessionAddress,
@@ -131,7 +132,7 @@ export async function botChatAddress(
   const bot = addressedBot(runtime, to, '--chat')
   await runtime.ensureStructuredAgentSessionHost().catch(() => undefined)
   // `orca bot chats` prints `chat:<id>`; the bare id and a session address name it too.
-  const id = chat.startsWith('chat:') ? chat.slice('chat:'.length) : chat
+  const id = bareBotChatId(chat)
   const sessionId = parseOrcaSessionAddress(id) ?? (isOrcaSessionId(id) ? id : null)
   if (!sessionId || botOfSession(runtime.bots, sessionId)?.id !== bot.id) {
     return refuse({

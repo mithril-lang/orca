@@ -16,6 +16,7 @@ export {
   BotAgentReadSchema,
   BOT_NAME_MAX_LENGTH,
   BOT_HANDED_PAIRED_WORKSPACES_MAX,
+  BOT_ARCHIVED_CHATS_MAX,
   BOT_MAX_MEMBERS,
   BotNameSchema,
   NewBotNameSchema,

@@ -1,6 +1,11 @@
 /** How a chat is printed and named in `--chat`; `--chat` takes it with or without the prefix. */
 export const BOT_CHAT_ID_PREFIX = 'chat:'
 
+/** A chat id as given: `chat:<id>`, as `orca bot chats` prints it, or the bare id. */
+export function bareBotChatId(text: string): string {
+  return text.startsWith(BOT_CHAT_ID_PREFIX) ? text.slice(BOT_CHAT_ID_PREFIX.length) : text
+}
+
 /** One of a bot's chats, as `orca bot chats` lists it; `id` is its Orca session id, for `--chat`. */
 export type BotChatRow = {
   id: string
