@@ -1,4 +1,6 @@
 import { execFile } from 'node:child_process'
+import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type {
   AdmissionEnforcement,
   AdmissionEvidence
@@ -149,6 +151,10 @@ export function createMithrilOacAdmissionRunner(
   }
 }
 
+const AdmissionVerdict = lazyZodSchema(() =>
+  z.object({ decision: z.unknown().optional(), rule: z.unknown().optional() })
+)
+
 /** `mithril-oac` pretty-prints one JSON object, read across arbitrary preceding/log lines. */
 export function parseAdmissionOutput(stdout: string): {
   decision?: unknown
@@ -159,8 +165,9 @@ export function parseAdmissionOutput(stdout: string): {
   for (const start of starts.toReversed()) {
     try {
       const parsed: unknown = JSON.parse(lines.slice(start).join('\n'))
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return { decision: Reflect.get(parsed, 'decision'), rule: Reflect.get(parsed, 'rule') }
+      const verdict = AdmissionVerdict.safeParse(parsed)
+      if (verdict.success) {
+        return verdict.data
       }
     } catch {
       // Earlier log output is expected; no line is promised to be JSON.

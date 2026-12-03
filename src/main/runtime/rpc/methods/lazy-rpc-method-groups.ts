@@ -108,6 +108,10 @@ export const DEFAULT_LAZY_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
       ]
     }
   ),
+  prefixRpcMethodGroup(
+    ['capacity.'],
+    async () => (await import('./capacity/capacity-methods')).CAPACITY_METHODS
+  ),
   ...LAZY_BROWSER_RPC_METHOD_GROUPS,
   prefixRpcMethodGroup(
     ['accounts.'],
