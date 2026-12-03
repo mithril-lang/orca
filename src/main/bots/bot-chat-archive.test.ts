@@ -23,7 +23,10 @@ const OTHER_BOT_CHAT = '33333333-3333-4333-8333-333333333333'
 const OLD_HOME = '44444444-4444-4444-8444-444444444444'
 
 const host = vi.hoisted(() => {
-  const state: { current: unknown; work: 'idle' | 'busy' } = { current: null, work: 'idle' }
+  const state: { current: unknown; work: 'idle' | 'busy' | 'unknown' } = {
+    current: null,
+    work: 'idle'
+  }
   return state
 })
 vi.mock(
@@ -77,9 +80,11 @@ afterEach(() => {
 })
 
 let saved: Bot = bot
+let saveFails = false
 
 async function rig() {
   saved = bot
+  saveFails = false
   const chat = (sessionId: string, home: string, name: string) => ({
     ...scaleRecord(sessionId, folderWorkspaceKey(home)),
     conversationName: name,
@@ -116,7 +121,11 @@ async function rig() {
     lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
     bots: {
       list: () => [saved, other],
+      assertEnabled: () => {},
       update: async (_id: string, edit: (bot: Bot) => Partial<Bot>) => {
+        if (saveFails) {
+          throw new Error('disk full')
+        }
         saved = { ...saved, ...edit(saved) }
         return saved
       }
@@ -203,7 +212,7 @@ describe("archiving a bot's chat", () => {
     expect(() => botForChatArchive(runtime, 'nobody', undefined)).toThrow(
       expect.objectContaining({ code: 'bot_not_found' })
     )
-    expect(botForChatArchive(runtime, 'ranger', undefined)).toBe(bot)
+    expect(botForChatArchive(runtime, 'ranger', undefined).id).toBe('ranger')
     expect(botForChatArchive(runtime, 'SCOUT', undefined)).toBe(other)
   })
 
@@ -261,5 +270,27 @@ describe("archiving a bot's chat", () => {
     expect(
       await call('bots.chats.restore', { bot: 'Ranger', chatId: CHAT, callerSessionId: HOME })
     ).toMatchObject({ ok: true, closed: false })
+  })
+  it('takes the id `orca bot chats` prints, with its chat: prefix', async () => {
+    const { runtime } = await rig()
+    expect(await archiveBotChat(runtime, bot, `chat:${CHAT}`, null)).toMatchObject({
+      chatId: CHAT,
+      closed: true
+    })
+    expect(await restoreBotChat(runtime, bot, `chat:${CHAT}`)).toMatchObject({ chatId: CHAT })
+  })
+
+  it('refuses a chat whose work it cannot read, and a save that fails, leaving it open', async () => {
+    const { runtime } = await rig()
+    host.work = 'unknown'
+    await expect(archiveBotChat(runtime, bot, CHAT, null)).rejects.toMatchObject({
+      code: 'bot_chat_state_unknown'
+    })
+    expect(saved.archivedChats ?? []).toEqual([])
+    host.work = 'idle'
+    saveFails = true
+    await expect(archiveBotChat(runtime, bot, CHAT, null)).rejects.toThrow('disk full')
+    expect(close).toHaveBeenCalledTimes(1)
+    expect(await openIds(runtime)).toEqual([HOME, CHAT].sort())
   })
 })

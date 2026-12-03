@@ -1,7 +1,7 @@
 // Archive a bot's individual chat: stop it and close it without the background hold a bot chat's tab
 // close keeps, so it takes no mail (its items' mail lands in Home Chat) until it is restored. History stays.
 import { BOT_ARCHIVED_CHATS_MAX, type Bot } from '../../shared/bot-types'
-import type { BotChatRow } from '../../shared/bots/bot-chat-row'
+import { bareBotChatId, type BotChatRow } from '../../shared/bots/bot-chat-row'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { closeStructuredAgentSessionChild } from '../runtime/agent-session/lifecycle/structured-agent-session-close'
 import {
@@ -95,9 +95,10 @@ function requireHost() {
 export async function archiveBotChat(
   runtime: ArchiveRuntime,
   bot: Bot,
-  chatId: string,
+  chatIdText: string,
   callerSessionId: string | null
 ): Promise<{ ok: true; chatId: string; sessionId: string; closed: true }> {
+  const chatId = bareBotChatId(chatIdText)
   const row = await botChatRow(runtime, bot, chatId, callerSessionId)
   if (row.home) {
     throw new BotChatArchiveRefusal('bot_chat_is_home', 'Home Chat cannot be archived.')
@@ -111,18 +112,48 @@ export async function archiveBotChat(
   }
   const sessionId = liveSessionId(chatId)
   const host = requireHost()
-  let busy = false
+  // Marked first, so a chat this closes can always be restored; a refusal that leaves it open unmarks it.
+  await markArchived(runtime.bots, bot, chatId, true)
+  try {
+    await closeArchivedChat(runtime, host, bot, chatId, sessionId, callerSessionId)
+  } catch (error) {
+    // A chat this left closed keeps its mark, so it can still be restored.
+    const now = await botChatRow(runtime, bot, chatId, callerSessionId).catch(() => null)
+    if (now && !now.closed) {
+      await markArchived(runtime.bots, bot, chatId, false).catch(() => {})
+    }
+    throw error
+  }
+  return { ok: true, chatId, sessionId, closed: true }
+}
+
+async function closeArchivedChat(
+  runtime: ArchiveRuntime,
+  host: NonNullable<ReturnType<typeof getStructuredAgentSessionHost>>,
+  bot: Bot,
+  chatId: string,
+  sessionId: string,
+  callerSessionId: string | null
+): Promise<void> {
+  // Only a chat the host proves idle stops; a turn running or a work state it cannot read is refused.
+  const seen: { state?: 'idle' | 'busy' | 'unknown' } = {}
   const stopped = await closeStructuredAgentSessionChild(sessionId, {
     runtime,
     admitClose: (work) => {
-      busy = work.state === 'busy'
-      return !busy
+      seen.state = work.state
+      return work.state === 'idle'
     }
   })
-  if (busy) {
+  if (seen.state === 'busy') {
     throw new BotChatArchiveRefusal(
       'bot_chat_turn_in_flight',
       'The chat is working on a turn. Archive it once the turn ends.'
+    )
+  }
+  if (seen.state === 'unknown') {
+    throw new BotChatArchiveRefusal(
+      'bot_chat_state_unknown',
+      'Orca cannot tell whether the chat is working. Try again once it settles.'
     )
   }
   if (!stopped.stopped) {
@@ -137,8 +168,6 @@ export async function archiveBotChat(
   if (!(await botChatRow(runtime, bot, chatId, callerSessionId)).closed) {
     throw new BotChatArchiveRefusal('bot_chat_still_open', 'The chat stopped but still takes mail.')
   }
-  await markArchived(runtime.bots, bot, chatId, true)
-  return { ok: true, chatId, sessionId, closed: true }
 }
 
 /** Opens a chat archive closed again with no tab, as a bot's background chat is: it takes mail again.
@@ -146,8 +175,11 @@ export async function archiveBotChat(
 export async function restoreBotChat(
   runtime: ArchiveRuntime,
   bot: Bot,
-  chatId: string
+  chatIdText: string
 ): Promise<{ ok: true; chatId: string; closed: false }> {
+  // Restoring opens a bot's chat, which nothing does while bots are off.
+  runtime.bots.assertEnabled()
+  const chatId = bareBotChatId(chatIdText)
   const row = await botChatRow(runtime, bot, chatId, null)
   const archived = isArchived(runtime.bots, bot, chatId)
   if (row.closed) {
