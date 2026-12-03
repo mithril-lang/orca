@@ -2,6 +2,7 @@ import { defineMethod } from '../../core'
 import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { AgentShowParams } from '../../../../../shared/rpc-contract/agent-conversation-params'
 import { resolveAgentConversation } from '../../../agent-conversations/agent-conversation-address'
+import { resolveLineageRunningSession } from '../../../orchestration/addressing/session-lineage/structured-session-lineage'
 
 export type AgentReleaseIdleResult = {
   released: boolean
@@ -22,10 +23,18 @@ export const AGENT_RELEASE_IDLE_METHOD = defineMethod({
   params: AgentShowParams,
   handler: async (params, { runtime }): Promise<AgentReleaseIdleResult> => {
     const resolved = await resolveAgentConversation(runtime, params.id)
-    if (resolved.kind !== 'chat' || resolved.record.location.executionHostId !== 'local') {
+    if (resolved.kind !== 'chat') {
       return { released: false, reason: 'not-local-native-chat' }
     }
-    const { sessionId } = resolved.record
+    // The ID users pass is the /clear root; the provider runs the session that continues it now.
+    const running = resolveLineageRunningSession(resolved.store, resolved.record.sessionId)
+    if (running.kind === 'unverifiable') {
+      return { released: false, reason: 'lineage-unverifiable' }
+    }
+    if (running.kind === 'other-host') {
+      return { released: false, reason: 'not-local-native-chat' }
+    }
+    const { sessionId } = running
     const host = getStructuredAgentSessionHost()
     if (!host?.loadedSessionIds().includes(sessionId)) {
       return { released: false, reason: 'no-loaded-provider' }
