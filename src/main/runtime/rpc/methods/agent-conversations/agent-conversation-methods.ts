@@ -1,5 +1,4 @@
 import { defineMethod } from '../../core'
-import { getStructuredAgentSessionHost } from '../../../../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import {
   AgentListParams,
   AgentReadParams,
@@ -44,25 +43,6 @@ export const AGENT_CONVERSATION_METHODS = [
         kind: resolved.kind,
         places: await agentConversationPlaces(runtime, resolved)
       }
-    }
-  }),
-  defineMethod({
-    name: 'agent.releaseIdle',
-    permission: 'workspace',
-    params: AgentShowParams,
-    handler: async (params, { runtime }) => {
-      const resolved = await resolveAgentConversation(runtime, params.id)
-      if (resolved.kind !== 'chat' || resolved.record.location.executionHostId !== 'local') {
-        return { released: false, reason: 'not-local-native-chat' }
-      }
-      const { sessionId } = resolved.record
-      const host = getStructuredAgentSessionHost()
-      if (!host?.loadedSessionIds().includes(sessionId)) {
-        return { released: false, reason: 'no-loaded-provider' }
-      }
-      await host.releaseIdleSession(sessionId)
-      const released = !host.loadedSessionIds().includes(sessionId)
-      return { released, reason: released ? 'provider-released' : 'provider-still-loaded' }
     }
   }),
   defineMethod({
