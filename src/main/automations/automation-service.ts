@@ -46,11 +46,7 @@ import {
   type EventRunOptions
 } from './automation-trigger-runs'
 import { runDueAutomations } from './automation-due-runs'
-import { admissionEnforcement } from '../../shared/orchestration/admission/admission-evidence'
-import {
-  createMithrilOacAdmissionRunner,
-  type AdmissionRequest
-} from '../orchestration/admission/mithril-oac-admission'
+import { runAutomationAdmission } from './dispatch/automation-admission'
 import type { AutomationServiceOptions } from './automation-service-options'
 
 const DEFAULT_TICK_MS = 60 * 1000
@@ -80,7 +76,6 @@ export class AutomationService {
   /** Other schedules on this tick, such as bots' Look around; called while the scheduler runs. */
   onTick: (() => void) | null = null
   private readonly publish: PublishAutomationsChanged | null
-  private readonly admit: ReturnType<typeof createMithrilOacAdmissionRunner>
   private readonly runs: AutomationRunWriter
   private readonly completionWatcher: AutomationRunCompletionWatcher | null
   /** Desktop automation traffic holds this lease to defer queued external probes. */
@@ -99,7 +94,6 @@ export class AutomationService {
     this.onRunNotLaunched = opts.onRunNotLaunched ?? null
     this.chatDispatcher = opts.chatDispatcher ?? null
     this.publish = opts.onAutomationsChanged ?? null
-    this.admit = opts.admit ?? createMithrilOacAdmissionRunner()
     this.runs = createAutomationRunWriter(store, this.publish)
     this.completionWatcher = opts.terminalObserver
       ? new AutomationRunCompletionWatcher({
@@ -212,10 +206,6 @@ export class AutomationService {
     return runAutomationRequestPrecheck(this.store, automationId, runId, (automation) =>
       this.resolveTarget(automation)
     )
-  }
-
-  private async runAdmission(request: AdmissionRequest) {
-    return this.admit(request, admissionEnforcement())
   }
 
   async markDispatchResult(result: AutomationDispatchResult): Promise<AutomationRun> {
@@ -332,7 +322,7 @@ export class AutomationService {
           ...(this.onRunRefused ? { onRunRefused: this.onRunRefused } : {}),
           onLaunchTimedOut: () => this.onRunNotLaunched?.(automation),
           runPrecheck: () => this.runPrecheck(automation.id, run.id),
-          runAdmission: (request) => this.runAdmission(request),
+          runAdmission: runAutomationAdmission,
           markDispatchResult: (result) => this.markDispatchResult(result),
           watchRun: (dispatched) => this.completionWatcher?.watch(dispatched)
         },

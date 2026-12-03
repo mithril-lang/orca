@@ -41,17 +41,10 @@ import {
   type BotRunFields
 } from './bot-run-message-body'
 import { botStartOptions } from './bot-start-options'
-import { homedir } from 'node:os'
-import { join } from 'node:path'
 import { BotSessionRefusedError } from './bot-session-refused-error'
 import { showBotSessionTab } from './bot-session-tab-show'
 import { supportedStructuredSeedOptions } from '../runtime/agent-session/installation/structured-agent-runtime-metadata'
-import {
-  admitBotTurn,
-  mithrilOacAdmissionRunner,
-  ORCA_ADMISSION_BOT,
-  type AdmissionRunner
-} from '../orchestration/admission/mithril-oac-admission'
+import { admitBotChatTurn, type BotChatAdmission } from './bot-chat-admission'
 
 export type BotChatHost = StructuredAgentTurnHost &
   BotHomeHost &
@@ -63,7 +56,7 @@ export type BotChatHost = StructuredAgentTurnHost &
     }
   }
 
-export type BotChatDependencies = {
+export type BotChatDependencies = BotChatAdmission & {
   bots: Pick<BotController, 'list' | 'setChatSession'>
   /** Installs the native-chat host on first use. */
   host: () => Promise<BotChatHost>
@@ -75,10 +68,6 @@ export type BotChatDependencies = {
   closeChat: (
     sessionId: string
   ) => Promise<Pick<StructuredAgentSessionCloseOutcome, 'stopped' | 'reason'>>
-  /** Runs before any turn is delivered. Throws to refuse it. */
-  admitTurn?: (bot: Bot, path: string, sessionId: string) => Promise<void>
-  /** Test seam; production uses the enforced CLI runner. */
-  admitRunner?: AdmissionRunner
   /** Ends the mail a replaced Chat never read; its senders hear the bot started a new Chat. */
   dropUnreadMail: (bot: Bot, replacedSessionId: string | null) => Promise<void>
 }
@@ -174,8 +163,7 @@ export function botChatSessions(deps: BotChatDependencies) {
             ? { from }
             : {}
     const body = { ...botMessageBody(text, run), ...sender }
-    const bot = requireBot(botId)
-    await deps.admitTurn?.(bot, botFolderPath(bot), sessionId)
+    await deps.admitTurn?.(requireBot(botId), sessionId)
     const operationId = run?.messageId ?? mintAgentSessionOperationId(Date.now())
     assertBotRunWanted(run)
     const outcome = await sendAgentTurn({
@@ -266,10 +254,6 @@ export function botChatSessions(deps: BotChatDependencies) {
 /** The selector native chat resolves a bot's home folder workspace by. */
 export function botWorkspaceSelector(bot: Pick<Bot, 'folderWorkspaceId'>): string {
   return `id:${folderWorkspaceKey(bot.folderWorkspaceId)}`
-}
-
-function botFolderPath(bot: Bot): string {
-  return join(homedir(), '.orca', 'bots', bot.folder)
 }
 
 /** A new native chat in the bot's home, through native chat's own create, on the bot's agent (and its
@@ -368,10 +352,7 @@ export function botOnAgent(bot: Bot, agent: BotAgent | undefined): Bot {
   return agent && agent !== bot.agent ? botOnSetup(bot, { agent }) : bot
 }
 
-export function runtimeBotChats(
-  runtime: OrcaRuntimeService,
-  deps: Pick<BotChatDependencies, 'admitRunner' | 'admitTurn'> = {}
-) {
+export function runtimeBotChats(runtime: OrcaRuntimeService) {
   return botChatSessions({
     bots: runtime.bots,
     host: () => requireStructuredHost(runtime),
@@ -381,15 +362,6 @@ export function runtimeBotChats(
     showTab: (bot, sessionId) => showBotSessionTab(runtime, bot, sessionId),
     closeChat: (sessionId) => closeReplacedBotChat(runtime, sessionId),
     dropUnreadMail: (bot, replaced) => dropReplacedChatMail(runtime, bot.id, replaced),
-    admitTurn:
-      deps.admitTurn ??
-      (async (bot, path, sessionId) => {
-        await admitBotTurn(deps.admitRunner ?? mithrilOacAdmissionRunner, {
-          botId: bot.id,
-          botName: ORCA_ADMISSION_BOT,
-          path,
-          sessionId
-        })
-      })
+    admitTurn: admitBotChatTurn
   })
 }

@@ -1,12 +1,32 @@
 // A done item's worktree leases are released in the WorkArea ledger; deleting them is reclaim's job.
 import { noteWorkareaItemDone } from '../workarea/workarea-lease-wiring'
 import type { BotItemsOp, BotItemsRemote } from './bot-items-ops'
+import type { BotsDbWorkerClient } from './db-worker/bots-db-worker-client'
+import { trackDispatchLinks, type TrackedBotItems } from './bot-item-dispatch-link-refs'
+
+export type { TrackedBotItems }
 
 const STATUS_WRITE_OPS: ReadonlySet<BotItemsOp> = new Set<BotItemsOp>([
   'close',
   'set',
   'ownerStatus'
 ])
+
+/** The profile's item store at `path`, releasing leases of items its writes move to done. */
+export function trackItemsReleasingDone(
+  db: Pick<BotsDbWorkerClient, 'items'>,
+  path: string,
+  store: () => BotItemsRemote
+): TrackedBotItems {
+  return trackDispatchLinks(
+    (around) => db.items(path, around),
+    (op, result) => releaseDoneItemWorkareas(store, op, result, warnRelease)
+  )
+}
+
+function warnRelease(error: unknown): void {
+  console.warn("[bots] items: releasing a done item's WorkArea leases failed", error)
+}
 
 /** Hears a store write; an item it moved to done releases leases by its number and Dispatches. */
 export function releaseDoneItemWorkareas(

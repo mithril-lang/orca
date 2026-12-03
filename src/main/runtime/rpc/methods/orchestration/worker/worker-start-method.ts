@@ -1,7 +1,6 @@
 import { stopHelperAfterStart } from './worker-stop'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import type { z } from 'zod'
-import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import type { RpcContext } from '../../../core'
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 import { startFederatedWorker } from '../../../../orchestration/legacy-remote-home/federated-worker-start'
@@ -26,15 +25,8 @@ import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../../../shared/agent-sess
 import { ORCHESTRATION_SESSION_CALLER_ERROR_CODES as SESSION_CODES } from '../../../../../../shared/orchestration/orchestration-session-caller-codes'
 import { resolveDispatchCreator } from '../runs/dispatch-creator'
 import { checkedWorkerOrigin } from '../../bots-items-worker-origin'
-import { admitLocalWorkerStart } from './start/admission/worker-start-capacity'
-import { capacityGateFor } from '../../../../orchestration/capacity/runtime-capacity-gate'
-import { admissionEnforcement } from '../../../../../../shared/orchestration/admission/admission-evidence'
-import {
-  AdmissionRefusedError,
-  mithrilOacAdmissionRunner,
-  ORCA_ADMISSION_BOT,
-  requireAdmission
-} from '../../../../../orchestration/admission/mithril-oac-admission'
+import { admitRuntimeWorkerStart } from './start/admission/worker-start-capacity'
+import { admitWorkerStartOntology } from './start/admission/worker-start-ontology-admission'
 import { decideStartMode, noteTerminalFallbackOnItem } from './start/worker-chat-lineage'
 import { withKeepOpenDefault } from './start/worker-keep-open-default'
 import { withRetryWorkerLaunchDefaults } from './start/worker-retry-launch-defaults'
@@ -46,8 +38,7 @@ import { prepareWorkerQuestionLink } from './start/worker-question-link'
 type WorkerStartContext = Pick<
   RpcContext,
   'runtime' | 'orchestrationMutation' | 'orchestrationCompatibilityEvidence' | 'orchestrationCaller'
-> &
-  Pick<RpcContext, 'admissionRunner'>
+>
 
 export const ORCHESTRATION_WORKER_START_METHODS = [
   defineOrchestrationMethod({
@@ -104,38 +95,7 @@ export async function startWorker(
   const { params, followUp, coordinator, bindRun, helperCreator, taskDeps, existingTask, withRun } =
     prepared
   const db = runtime.getOrchestrationDb()
-  const admissionPaths = await resolveWorkerAdmissionPaths(
-    runtime,
-    orchestrationCaller && 'workspaceId' in orchestrationCaller
-      ? orchestrationCaller.workspaceId
-      : undefined,
-    params
-  )
-  const runAdmission = ctx.admissionRunner ?? mithrilOacAdmissionRunner
-  const admission = await runAdmission(
-    {
-      bot: ORCA_ADMISSION_BOT,
-      actor: 'session',
-      paths: admissionPaths,
-      spawnsWorkers: true,
-      running: true,
-      ...(orchestrationCaller?.orcaSessionId
-        ? { actorSessionId: orchestrationCaller.orcaSessionId }
-        : {})
-    },
-    admissionEnforcement()
-  )
-  try {
-    requireAdmission(admission)
-  } catch (error) {
-    if (!(error instanceof AdmissionRefusedError)) {
-      throw error
-    }
-    throw new OrchestrationError('admission_refused', error.message, {
-      effectsApplied: false,
-      admission: error.evidence
-    })
-  }
+  await admitWorkerStartOntology(ctx, params)
   const { linkedParams, withLink } = prepareWorkerQuestionLink(db, params, coordinator)
   const { mode, chatLineage } = decideStartMode(runtime, db, params, orchestrationCaller, followUp)
   if (params.on) {
@@ -186,56 +146,7 @@ export async function startWorker(
       ? { ...started, linkedItem: checked.linkedItem }
       : started
   }
-  return admitLocalWorkerStart({
-    gate: capacityGateFor(runtime),
-    params,
-    existingTask,
-    // A follow-up continues work that already held a slot; it is never queued behind new work.
-    exempt: Boolean(followUp),
-    peerCaller: orchestrationCaller?.kind === 'peer',
-    start,
-    // worker-start receipts are written with the Dispatch; a queued start has none yet.
-    onQueued: () => {
-      if (orchestrationMutation) {
-        db.beginMutationReceipt(orchestrationMutation)
-      }
-    }
-  })
-}
-
-async function resolveWorkerAdmissionPaths(
-  runtime: OrcaRuntimeService,
-  coordinatorWorkspaceId: string | undefined,
-  params: z.infer<typeof WorkerStartParams>
-): Promise<string[]> {
-  const worktree = params.worktree
-  const selector =
-    worktree === 'current' || worktree === undefined
-      ? coordinatorWorkspaceId
-        ? `id:${coordinatorWorkspaceId}`
-        : undefined
-      : worktree === 'new-child'
-        ? coordinatorWorkspaceId
-          ? `id:${coordinatorWorkspaceId}`
-          : undefined
-        : worktree.startsWith('path:')
-          ? worktree
-          : worktree.startsWith('id:')
-            ? worktree
-            : undefined
-  if (selector?.startsWith('path:')) {
-    return [selector.slice('path:'.length)]
-  }
-  if (selector) {
-    return [(await runtime.showTerminalWorkspaceLaunchScope(selector)).path]
-  }
-  if (worktree === 'new-top-level' && params.repo) {
-    return [(await runtime.showRepo(params.repo)).path]
-  }
-  if (!worktree && params.repo) {
-    return [(await runtime.showRepo(params.repo)).path]
-  }
-  return []
+  return admitRuntimeWorkerStart(ctx, { params, existingTask, followUp: Boolean(followUp), start })
 }
 
 /** What every start checks and binds before it is placed, here or on a paired server. */

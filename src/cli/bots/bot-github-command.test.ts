@@ -44,7 +44,7 @@ describe('GitHub shell command handoff', () => {
           call: vi.fn().mockResolvedValue({
             result: {
               token: 'ghs_short_lived_secret',
-              expiresAt: new Date(Date.now() + 60_000).toISOString(),
+              expiresAt: '2999-01-01T00:00:00.000Z',
               repository: 'mithril-lang/mithril-fund'
             }
           })
@@ -89,7 +89,7 @@ describe('GitHub shell command handoff', () => {
       call: vi.fn().mockResolvedValue({
         result: {
           token: 'expired',
-          expiresAt: new Date(Date.now() - 1).toISOString(),
+          expiresAt: '2000-01-01T00:00:00.000Z',
           repository: 'mithril-lang/orca'
         }
       })

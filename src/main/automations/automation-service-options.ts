@@ -5,7 +5,6 @@ import type * as Launch from './launch/automation-launch'
 import type { AutomationRunTerminalObserver } from './observation/run-completion-watcher'
 import type { RunTerminalRetention } from './terminal-retention/run-terminal-retention'
 import type { AutomationService } from './automation-service'
-import type { createMithrilOacAdmissionRunner } from '../orchestration/admission/mithril-oac-admission'
 
 export type AutomationServiceOptions = {
   tickMs?: number
@@ -23,5 +22,4 @@ export type AutomationServiceOptions = {
   isHostQuitting?: () => boolean
   onAutomationsChanged?: PublishAutomationsChanged
   runTerminalRetention?: (service: AutomationService) => RunTerminalRetention
-  admit?: ReturnType<typeof createMithrilOacAdmissionRunner>
 }

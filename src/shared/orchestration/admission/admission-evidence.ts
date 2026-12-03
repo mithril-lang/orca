@@ -1,4 +1,5 @@
-export type AdmissionEnforcement = 'enforce' | 'warn'
+/** `off` skips the check (tests and hosts without the ontology); it never blocks or warns. */
+export type AdmissionEnforcement = 'enforce' | 'warn' | 'off'
 
 export type AdmissionEvidence = {
   /** Exit code observed from mithril-oac act admit-precheck: 0 admit, 2 defer, 3 refuse. */
@@ -19,5 +20,6 @@ export type AdmissionEvidence = {
 export function admissionEnforcement(
   value = process.env.MITHRIL_OAC_ENFORCE
 ): AdmissionEnforcement {
-  return value?.trim().toLowerCase() === 'warn' ? 'warn' : 'enforce'
+  const mode = value?.trim().toLowerCase()
+  return mode === 'warn' || mode === 'off' ? mode : 'enforce'
 }

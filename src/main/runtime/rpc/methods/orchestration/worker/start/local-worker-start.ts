@@ -147,7 +147,6 @@ export async function startLocalWorker(args: {
     agent,
     launchReceipt: launch.receipt
   })
-  args.onDispatchCreated?.()
   releaseRetriedWorkerTerminal(runtime, db, params)
   const task = started.task
   let terminalHandle = params.terminal

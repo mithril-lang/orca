@@ -1,5 +1,5 @@
 // Bot items as this host serves them: per-profile store, wire views and linked workers; startup sends any owed mail.
-import { releaseDoneItemWorkareas } from './bot-item-done-workareas'
+import { trackItemsReleasingDone, type TrackedBotItems } from './bot-item-done-workareas'
 import type { Bot } from '../../shared/bot-types'
 import type { BotItem, BotItemEvent } from '../../shared/bots/bot-items'
 import { botItemsNeedingOwnerByBot } from '../../shared/bots/bot-item-groups'
@@ -13,7 +13,6 @@ import { getProfileUserDataPath } from '../orca-profiles/profile-storage-paths'
 import { retainedItemAttachmentUploads } from './bot-item-attachment-retention'
 import { botItemViewsFromRows, type BotItemViewDeps } from './bot-item-views'
 import { BotItemWorkerLinks } from './bot-item-worker-links'
-import { trackDispatchLinks, type TrackedBotItems } from './bot-item-dispatch-link-refs'
 import { dispatchStarter, dispatchStarterBotId } from './bot-item-dispatch-facts'
 import { botItemsStoreFile } from './bot-items-input'
 import {
@@ -98,10 +97,7 @@ export class BotItemsHost {
     const path = botItemsStoreFile(getProfileUserDataPath())
     let store = this.stores.get(path)
     if (!store) {
-      store = trackDispatchLinks(
-        (around) => this.deps.db.items(path, around),
-        (op, result) => releaseDoneItemWorkareas(() => this.store(), op, result, warn)
-      )
+      store = trackItemsReleasingDone(this.deps.db, path, () => this.store())
       this.stores.set(path, store)
     }
     if (startUsageLimitWaits) {

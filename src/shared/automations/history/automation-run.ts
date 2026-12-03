@@ -118,7 +118,7 @@ export type AutomationPrecheckResult = {
 export type AutomationAdmissionEvidence = {
   exitCode: number | null
   admitted: boolean
-  enforcement: 'enforce' | 'warn'
+  enforcement: 'enforce' | 'warn' | 'off'
   decision: 'admit' | 'defer' | 'refuse' | 'unavailable'
   rule: string | null
   stdoutTail: string

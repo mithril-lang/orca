@@ -29,7 +29,8 @@ const balancedShards = process.env.ORCA_BALANCE_UNIT_SHARDS === '1'
 const gitEnv = {
   ...gitSigningOffEnv(),
   ORCA_WSL_HOSTS_GATE_STATE: '',
-  ORCA_CAPACITY_ADMISSION: 'off'
+  ORCA_CAPACITY_ADMISSION: 'off',
+  MITHRIL_OAC_ENFORCE: 'off'
 }
 const moduleCachePath = process.env.ORCA_UNIT_MODULE_CACHE_PATH
 const phoneContractPattern = /\/mobile\/src\/.*\.(?:ts|tsx)(?:\?.*)?$/

@@ -48,9 +48,10 @@ export class AdmissionRefusedError extends Error {
 const tail = (value: string): string => value.slice(-MAX_EVIDENCE_OUTPUT)
 
 /** A binary path is already executable; an explicit CLI is a source entry for Node. */
-function nodeInvocation(
-  options: { executable?: string; cli?: string }
-): { executable: string; args: string[] } {
+function nodeInvocation(options: { executable?: string; cli?: string }): {
+  executable: string
+  args: string[]
+} {
   const explicitBinary = options.executable ?? process.env.MITHRIL_OAC
   const explicitCli = options.cli ?? process.env.MITHRIL_OAC_CLI
   if (explicitBinary && !explicitCli) {
@@ -58,7 +59,10 @@ function nodeInvocation(
   }
   if (explicitCli) {
     const electron = Boolean(process.versions.electron)
-    return { executable: process.execPath, args: electron ? ['--run-as-node', explicitCli] : [explicitCli] }
+    return {
+      executable: process.execPath,
+      args: electron ? ['--run-as-node', explicitCli] : [explicitCli]
+    }
   }
   return { executable: 'mithril-oac', args: [] }
 }
@@ -74,7 +78,7 @@ function execute(
       [...args],
       { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
       (error, stdout, stderr) => {
-        const failure = error as (NodeJS.ErrnoException & { killed?: boolean }) | null
+        const failure = error
         resolve({
           exitCode: typeof failure?.code === 'number' ? failure.code : failure ? null : 0,
           stdout: String(stdout),
@@ -103,6 +107,9 @@ export function createMithrilOacAdmissionRunner(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   return async (request, enforcement) => {
     const startedAt = Date.now()
+    if (enforcement === 'off') {
+      return skippedAdmission(startedAt)
+    }
     const args = [
       ...invocation.args,
       'act',
@@ -124,9 +131,7 @@ export function createMithrilOacAdmissionRunner(
     const completedAt = Date.now()
     const parsed = parseAdmissionOutput(ran.stdout)
     const decision =
-      parsed?.decision === 'admit' ||
-      parsed?.decision === 'defer' ||
-      parsed?.decision === 'refuse'
+      parsed?.decision === 'admit' || parsed?.decision === 'defer' || parsed?.decision === 'refuse'
         ? parsed.decision
         : 'unavailable'
     return {
@@ -150,20 +155,33 @@ export function parseAdmissionOutput(stdout: string): {
   rule?: unknown
 } | null {
   const lines = stdout.trim().split(/\r?\n/gu)
-  const starts = lines.flatMap((line, index) =>
-    /^\s*\{/u.test(line) ? [index] : []
-  )
-  for (const start of starts.reverse()) {
+  const starts = lines.flatMap((line, index) => (/^\s*\{/u.test(line) ? [index] : []))
+  for (const start of starts.toReversed()) {
     try {
-      const parsed = JSON.parse(lines.slice(start).join('\n')) as unknown
+      const parsed: unknown = JSON.parse(lines.slice(start).join('\n'))
       if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as { decision?: unknown; rule?: unknown }
+        return { decision: Reflect.get(parsed, 'decision'), rule: Reflect.get(parsed, 'rule') }
       }
     } catch {
       // Earlier log output is expected; no line is promised to be JSON.
     }
   }
   return null
+}
+
+function skippedAdmission(at: number): AdmissionEvidence {
+  return {
+    exitCode: null,
+    admitted: false,
+    enforcement: 'off',
+    decision: 'unavailable',
+    rule: null,
+    stdoutTail: '',
+    stderrTail: '',
+    startedAt: at,
+    completedAt: at,
+    error: null
+  }
 }
 
 export const mithrilOacAdmissionRunner: AdmissionRunner = createMithrilOacAdmissionRunner()

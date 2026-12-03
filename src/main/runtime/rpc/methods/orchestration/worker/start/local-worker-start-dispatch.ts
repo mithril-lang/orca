@@ -26,7 +26,8 @@ export function createLocalWorkerStartDispatch(
     orchestrationMutation,
     helperCreator,
     followUp,
-    chatLineage
+    chatLineage,
+    onDispatchCreated
   }: Parameters<typeof startLocalWorker>[0],
   {
     params,
@@ -150,5 +151,6 @@ export function createLocalWorkerStartDispatch(
     ...(params.forQuestion ? { forMessageId: params.forQuestion } : {}),
     ...(chatLineage ? { chatLineage } : {})
   })
+  onDispatchCreated?.()
   return { run, started, retained, effects }
 }
