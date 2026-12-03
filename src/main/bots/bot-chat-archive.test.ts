@@ -12,12 +12,15 @@ import type { OrcaRuntimeService } from '../runtime/orca-runtime'
 import { readBotChats } from '../runtime/rpc/methods/bots-chats'
 import { sendBotItemMail } from '../runtime/rpc/methods/bots-items-mail'
 import type { BotItemMail } from './bot-items-schema'
+import { BOT_CHATS_ARCHIVE_METHODS } from '../runtime/rpc/methods/bots-chats-archive'
+import type { Bot } from '../../shared/bot-types'
 import { archiveBotChat, botForChatArchive, restoreBotChat } from './bot-chat-archive'
 import { makeTestBot } from './bot.test-fixture'
 
 const HOME = '11111111-1111-4111-8111-111111111111'
 const CHAT = '22222222-2222-4222-8222-222222222222'
 const OTHER_BOT_CHAT = '33333333-3333-4333-8333-333333333333'
+const OLD_HOME = '44444444-4444-4444-8444-444444444444'
 
 const host = vi.hoisted(() => {
   const state: { current: unknown; work: 'idle' | 'busy' } = { current: null, work: 'idle' }
@@ -73,7 +76,10 @@ afterEach(() => {
   close.mockClear()
 })
 
+let saved: Bot = bot
+
 async function rig() {
+  saved = bot
   const chat = (sessionId: string, home: string, name: string) => ({
     ...scaleRecord(sessionId, folderWorkspaceKey(home)),
     conversationName: name,
@@ -84,7 +90,8 @@ async function rig() {
     records: [
       chat(HOME, 'home-ranger', 'Home'),
       chat(CHAT, 'home-ranger', 'Release notes'),
-      chat(OTHER_BOT_CHAT, 'home-scout', 'Elsewhere')
+      chat(OTHER_BOT_CHAT, 'home-scout', 'Elsewhere'),
+      chat(OLD_HOME, 'home-ranger', 'Last week')
     ]
   })
   const store: AgentSessionRecordStore = await openTestAgentSessionRecordStore(root)
@@ -92,6 +99,8 @@ async function rig() {
   await store.setSessionTabVisibility(HOME, false, undefined, { background: true })
   await store.setSessionTabVisibility(CHAT, true)
   await store.setSessionTabVisibility(OTHER_BOT_CHAT, false, undefined, { background: true })
+  // An earlier Home Chat: New Home Chat closed it without archiving it.
+  await store.setSessionTabVisibility(OLD_HOME, false)
   host.current = {
     deps: { store },
     setSessionTabVisibility: (
@@ -105,7 +114,13 @@ async function rig() {
     ensureStructuredAgentSessionHost: async () => undefined,
     getOrchestrationDb: () => db,
     lookAround: { botOfLook: () => null, botOfTidyUp: () => null },
-    bots: { list: () => [bot, other] },
+    bots: {
+      list: () => [saved, other],
+      update: async (_id: string, edit: (bot: Bot) => Partial<Bot>) => {
+        saved = { ...saved, ...edit(saved) }
+        return saved
+      }
+    },
     notifyMessageArrived: () => {}
   } as unknown as OrcaRuntimeService
   return { store, db, runtime }
@@ -197,5 +212,48 @@ describe("archiving a bot's chat", () => {
     await expect(restoreBotChat(runtime, bot, OTHER_BOT_CHAT)).rejects.toMatchObject({
       code: 'bot_chat_not_found'
     })
+  })
+  it('restores only a chat archive closed, not an earlier Home Chat', async () => {
+    const { runtime } = await rig()
+    await expect(restoreBotChat(runtime, bot, OLD_HOME)).rejects.toMatchObject({
+      code: 'bot_chat_not_archived'
+    })
+    expect(await openIds(runtime)).toEqual([HOME, CHAT].sort())
+
+    await archiveBotChat(runtime, bot, CHAT, null)
+    await restoreBotChat(runtime, bot, CHAT)
+    await archiveBotChat(runtime, bot, CHAT, null)
+    expect(await restoreBotChat(runtime, bot, CHAT)).toMatchObject({ closed: false })
+  })
+
+  it("refuses another bot's chat as the caller, through the RPC handlers", async () => {
+    const { runtime } = await rig()
+    const call = (name: string, params: Record<string, unknown>) =>
+      BOT_CHATS_ARCHIVE_METHODS.find((method) => method.name === name)!
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: both handlers read only these params and the runtime.
+        .handler(params as never, { runtime, pairedDeviceId: undefined } as never)
+        .catch((error: { code: string }) => error.code)
+
+    expect(
+      await call('bots.chats.archive', {
+        bot: 'Ranger',
+        chatId: CHAT,
+        callerSessionId: OTHER_BOT_CHAT
+      })
+    ).toBe('bot_chat_other_bot')
+    expect(await openIds(runtime)).toEqual([HOME, CHAT].sort())
+
+    await archiveBotChat(runtime, bot, CHAT, null)
+    expect(
+      await call('bots.chats.restore', {
+        bot: 'Ranger',
+        chatId: CHAT,
+        callerSessionId: OTHER_BOT_CHAT
+      })
+    ).toBe('bot_chat_other_bot')
+    expect(await openIds(runtime)).toEqual([HOME])
+    expect(
+      await call('bots.chats.restore', { bot: 'Ranger', chatId: CHAT, callerSessionId: HOME })
+    ).toMatchObject({ ok: true, closed: false })
   })
 })

@@ -22,6 +22,7 @@ import {
   type Bot,
   type BotMember
 } from '../bot-types'
+import type { BotHostOnlyFields } from '../bots/bot-host-only-fields'
 import { isSettableBotAvatar, MAX_BOT_AVATAR_BYTES } from '../bot-avatar'
 import { BotAvatarColorSchema } from '../bots/bot-avatar-color'
 import { botMembersFullError, planBotMemberAdds } from '../bots/bot-member-capacity'
@@ -274,11 +275,7 @@ export const BotChatArchive = z.object({
   probe: OptionalBoolean
 })
 
-export const BotChatRestore = z.object({
-  bot: OptionalString,
-  chatId: requiredString('Missing chat id'),
-  callerSessionId: OptionalString
-})
+export const BotChatRestore = BotChatArchive.omit({ probe: true })
 
 /** Every bot with what it is for; run from a bot's chat, that bot is marked as itself. */
 /** `allComputers`: the paired servers' bots too, after this host's own; `withoutChats`: no Chats
@@ -303,7 +300,7 @@ export type BotCreateParams = z.infer<typeof BotCreate>
 export type BotUpdateParams = z.infer<typeof BotUpdate>
 /** What the host itself may change: an update, or the Google toggle, which only google.bot.set sets. */
 export type BotHostUpdates = BotUpdateParams['updates'] &
-  Pick<Bot, 'google' | 'acceptedOffers' | 'handedPairedWorkspaces' | 'itemsSeen'> & {
+  BotHostOnlyFields & {
     /** Host-only: a wait of this bot's was cancelled. */
     cancelledWait?: BotCancelledWait
   }

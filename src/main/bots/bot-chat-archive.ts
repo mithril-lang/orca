@@ -1,6 +1,6 @@
 // Archive a bot's individual chat: stop it and close it without the background hold a bot chat's tab
 // close keeps, so it takes no mail (its items' mail lands in Home Chat) until it is restored. History stays.
-import type { Bot } from '../../shared/bot-types'
+import { BOT_ARCHIVED_CHATS_MAX, type Bot } from '../../shared/bot-types'
 import type { BotChatRow } from '../../shared/bots/bot-chat-row'
 import { getStructuredAgentSessionHost } from '../native-chat/agent-session-wire/host/structured-agent-session-registry'
 import { closeStructuredAgentSessionChild } from '../runtime/agent-session/lifecycle/structured-agent-session-close'
@@ -15,7 +15,8 @@ import { BotChatArchiveRefusal } from './bot-chat-archive-refusal'
 
 type ArchiveRuntime = OrcaRuntimeService
 
-/** The bot `selector` names by id or name (any case); without one, the calling chat's bot. */
+/** The bot `selector` names by id or name (any case); without one, the calling chat's bot. A chat of
+ *  another bot is refused, as New Home Chat refuses it: a bot archives and restores only its own chats. */
 export function botForChatArchive(
   runtime: Pick<OrcaRuntimeService, 'bots'>,
   selector: string | undefined,
@@ -35,7 +36,30 @@ export function botForChatArchive(
       selector ? `No bot named ${selector}` : 'Name the bot, or run this from the bot’s chat.'
     )
   }
+  const callerBot = callerSessionId ? botOfSession(runtime.bots, callerSessionId) : null
+  if (callerBot && callerBot.id !== bot.id) {
+    throw new BotChatArchiveRefusal(
+      'bot_chat_other_bot',
+      `${callerBot.name}'s chat cannot archive or restore ${bot.name}'s chats.`
+    )
+  }
   return bot
+}
+
+type ArchiveMarks = Pick<OrcaRuntimeService['bots'], 'list' | 'update'>
+
+function isArchived(bots: ArchiveMarks, bot: Bot, chatId: string): boolean {
+  const saved = bots.list().find((entry) => entry.id === bot.id) ?? bot
+  return (saved.archivedChats ?? []).includes(chatId)
+}
+
+function markArchived(bots: ArchiveMarks, bot: Bot, chatId: string, archived: boolean) {
+  return bots.update(bot.id, (saved) => {
+    const others = (saved.archivedChats ?? []).filter((id) => id !== chatId)
+    return {
+      archivedChats: archived ? [...others.slice(-(BOT_ARCHIVED_CHATS_MAX - 1)), chatId] : others
+    }
+  })
 }
 
 async function botChatRow(
@@ -109,17 +133,26 @@ export async function archiveBotChat(
   if (!(await botChatRow(runtime, bot, chatId, callerSessionId)).closed) {
     throw new BotChatArchiveRefusal('bot_chat_still_open', 'The chat stopped but still takes mail.')
   }
+  await markArchived(runtime.bots, bot, chatId, true)
   return { ok: true, chatId, sessionId, closed: true }
 }
 
-/** Opens an archived chat again with no tab, as a bot's background chat is: it takes mail again. */
+/** Opens a chat archive closed again with no tab, as a bot's background chat is: it takes mail again.
+ *  A chat closed another way (an earlier Home Chat, a tab a person closed) is refused. */
 export async function restoreBotChat(
   runtime: ArchiveRuntime,
   bot: Bot,
   chatId: string
 ): Promise<{ ok: true; chatId: string; closed: false }> {
   const row = await botChatRow(runtime, bot, chatId, null)
+  const archived = isArchived(runtime.bots, bot, chatId)
   if (row.closed) {
+    if (!archived) {
+      throw new BotChatArchiveRefusal(
+        'bot_chat_not_archived',
+        'Only a chat `orca bot chats archive` closed can be restored.'
+      )
+    }
     await requireHost().setSessionTabVisibility(liveSessionId(chatId), false, undefined, {
       background: true
     })
@@ -130,6 +163,9 @@ export async function restoreBotChat(
         `The chat cannot take mail (${after.reason ?? 'closed'}).`
       )
     }
+  }
+  if (archived) {
+    await markArchived(runtime.bots, bot, chatId, false)
   }
   return { ok: true, chatId, closed: false }
 }

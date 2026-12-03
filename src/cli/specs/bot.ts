@@ -63,7 +63,7 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
     positionalArgs: ['chat-id'],
     notes: [
       'Takes the id `orca bot chats` prints. Its history stays; mail for its items goes to the Home Chat.',
-      'Refused for the Home Chat, the chat you run it from, and a chat in the middle of a turn.'
+      'Refused for the Home Chat, the chat you run it from, a chat in the middle of a turn, and from another bot’s chat.'
     ]
   },
   {
@@ -71,7 +71,10 @@ export const BOT_COMMAND_SPECS: CommandSpec[] = [
     summary: 'Open an archived chat again: it takes mail and is listed without --all',
     usage: 'orca bot chats restore <chatId> [--bot <name>] [--json]',
     allowedFlags: [...GLOBAL_FLAGS, 'bot', 'chat-id'],
-    positionalArgs: ['chat-id']
+    positionalArgs: ['chat-id'],
+    notes: [
+      'Only a chat `orca bot chats archive` closed; an earlier Home Chat stays closed. Refused from another bot’s chat.'
+    ]
   },
   {
     path: ['bot', 'new-chat'],
