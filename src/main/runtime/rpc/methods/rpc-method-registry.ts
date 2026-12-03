@@ -74,6 +74,7 @@ import { WORKSPACE_CLEANUP_RUNNER_METHODS } from './workspaces/workspace-cleanup
 import { WORKSPACE_CLEANUP_SCAN_METHODS } from './workspaces/workspace-cleanup-scan-method'
 import { WORKTREE_ARCHIVE_METHODS } from './workspaces/worktree-archive-methods'
 import { AGENT_CONVERSATION_METHODS } from './agent-conversations/agent-conversation-methods'
+import { AGENT_RELEASE_IDLE_METHOD } from './agent-conversations/agent-release-idle-method'
 import { NOTIFICATION_METHODS } from './notifications/notifications'
 import { FILE_METHODS } from './files/files'
 import { GIT_METHODS } from './source-control/git/git'
@@ -114,6 +115,7 @@ const CORE_RPC_METHODS = [
   ...WORKSPACE_CLEANUP_SCAN_METHODS,
   ...WORKTREE_ARCHIVE_METHODS,
   ...AGENT_CONVERSATION_METHODS,
+  AGENT_RELEASE_IDLE_METHOD,
   ...ORCAD_TERMINAL_CENSUS_METHODS,
   ...SESSION_TERMINAL_SCROLLBACK_METHODS,
   ...WORKTREE_AUTO_NAME_METHODS,

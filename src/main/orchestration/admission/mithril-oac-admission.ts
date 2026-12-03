@@ -75,21 +75,25 @@ async function execute(
   timeoutMs: number
 ): Promise<AdmissionCommandResult> {
   try {
-    const ran = await runProcess({
+    const result = await runProcess({
       program: executable,
       args,
       timeoutMs,
-      maxOutputBytes: 8 * 1024 * 1024
+      maxOutputBytes: 8 * 1024 * 1024,
+      killOnOutputLimit: true
     })
-    return {
-      exitCode: ran.timedOut ? null : ran.code,
-      stdout: ran.stdout,
-      stderr: ran.stderr,
-      error: ran.timedOut
+    const error = result.outputTruncated
+      ? 'admission output exceeded its capture limit'
+      : result.timedOut
         ? `admission timed out after ${timeoutMs}ms`
-        : ran.code === 0
-          ? null
-          : `Command failed with exit ${ran.code ?? ran.signal ?? 'unknown'}`
+        : result.signal
+          ? `admission terminated by ${result.signal}`
+          : null
+    return {
+      exitCode: error ? null : result.code,
+      stdout: result.stdout,
+      stderr: result.stderr,
+      error
     }
   } catch (error) {
     return {

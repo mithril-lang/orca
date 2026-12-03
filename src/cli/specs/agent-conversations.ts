@@ -30,6 +30,17 @@ export const AGENT_CONVERSATION_COMMAND_SPECS: CommandSpec[] = [
     examples: ['orca agent show orca_session_id:3540ecf3-47c3-4876-b825-81bf5d6b3595 --json']
   },
   {
+    path: ['agent', 'release-idle'],
+    summary: 'Release an idle background chat agent while preserving its conversation',
+    usage: 'orca agent release-idle <id> [--json]',
+    allowedFlags: [...GLOBAL_FLAGS, 'id'],
+    positionalArgs: ['id'],
+    notes: [
+      'Uses the host idle checks and respects open viewers and the Never stop setting.',
+      'The next message resumes the same conversation.'
+    ]
+  },
+  {
     path: ['agent', 'read'],
     summary: 'Read what an agent said, by its Orca session ID',
     usage: 'orca agent read <id> [--limit <n>] [--json]',

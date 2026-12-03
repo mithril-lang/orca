@@ -113,7 +113,7 @@ export async function runWithBotGitHubToken(args: CommandOptions): Promise<{
     const command = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
     const commandArgs =
       process.platform === 'win32' ? ['/d', '/s', '/c', args.command] : ['-c', args.command]
-    const child = (args.spawnImpl ?? spawnHosted)(command, commandArgs, {
+    const options: SpawnOptions = {
       cwd: args.cwd,
       env: {
         ...childEnv,
@@ -122,7 +122,16 @@ export async function runWithBotGitHubToken(args: CommandOptions): Promise<{
         GIT_TERMINAL_PROMPT: '0'
       } satisfies NodeJS.ProcessEnv,
       stdio: ['ignore', 'pipe', 'pipe']
-    })
+    }
+    const child = args.spawnImpl
+      ? args.spawnImpl(command, commandArgs, options)
+      : spawnProcess({
+          program: command,
+          args: commandArgs,
+          cwd: args.cwd,
+          env: options.env,
+          stdio: options.stdio
+        })
     const stdout = args.stdout ?? process.stdout
     const stderr = args.stderr ?? process.stderr
     const stdoutWriter = createTokenRedactingWriter(stdout, token)
@@ -165,14 +174,4 @@ export const BOT_GITHUB_COMMAND_HANDLER: CommandHandler = async ({ flags, client
   if (result.exitCode !== 0) {
     process.exitCode = result.exitCode ?? 1
   }
-}
-
-function spawnHosted(command: string, args: string[], options: SpawnOptions): ChildProcess {
-  return spawnProcess({
-    program: command,
-    args,
-    ...(typeof options.cwd === 'string' ? { cwd: options.cwd } : {}),
-    env: options.env,
-    stdio: options.stdio
-  })
 }

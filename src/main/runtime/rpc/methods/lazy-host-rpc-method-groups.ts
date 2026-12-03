@@ -2,6 +2,10 @@ import { prefixRpcMethodGroup, type LazyRpcMethodGroup } from '../lazy-rpc-metho
 
 export const LAZY_HOST_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
   prefixRpcMethodGroup(
+    ['capacity.'],
+    async () => (await import('./capacity/capacity-methods')).CAPACITY_METHODS
+  ),
+  prefixRpcMethodGroup(
     [],
     async () => (await import('./host-management/desktop-window')).DESKTOP_WINDOW_METHODS,
     { exactNames: ['desktop.openWindowInBackground'] }

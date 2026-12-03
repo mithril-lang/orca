@@ -108,10 +108,6 @@ export const DEFAULT_LAZY_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
       ]
     }
   ),
-  prefixRpcMethodGroup(
-    ['capacity.'],
-    async () => (await import('./capacity/capacity-methods')).CAPACITY_METHODS
-  ),
   ...LAZY_BROWSER_RPC_METHOD_GROUPS,
   prefixRpcMethodGroup(
     ['accounts.'],
@@ -182,11 +178,13 @@ export const DEFAULT_LAZY_RPC_METHOD_GROUPS: readonly LazyRpcMethodGroup[] = [
     async () => (await import('./agent-launch/agent-launch')).AGENT_LAUNCH_METHODS,
     { exactNames: ['agent.launch', 'agent.launchReplay'] }
   ),
-  prefixRpcMethodGroup(
-    ['agent.'],
-    async () =>
-      (await import('./agent-conversations/agent-conversation-methods')).AGENT_CONVERSATION_METHODS
-  ),
+  prefixRpcMethodGroup(['agent.'], async () => {
+    const [{ AGENT_CONVERSATION_METHODS }, { AGENT_RELEASE_IDLE_METHOD }] = await Promise.all([
+      import('./agent-conversations/agent-conversation-methods'),
+      import('./agent-conversations/agent-release-idle-method')
+    ])
+    return [...AGENT_CONVERSATION_METHODS, AGENT_RELEASE_IDLE_METHOD]
+  }),
   prefixRpcMethodGroup(
     ['nativeChat.'],
     async () => (await import('./native-chat/native-chat')).NATIVE_CHAT_METHODS,
