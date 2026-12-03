@@ -62,6 +62,14 @@ export const AGENT_CONVERSATION_HANDLERS: Record<string, CommandHandler> = {
     })
     printResult(result, json, formatAgentShow)
   },
+  'agent release-idle': async ({ flags, client, json }) => {
+    const result = await callAgentMethod<{ released: boolean; reason: string }>(
+      client,
+      'agent.releaseIdle',
+      { id: getRequiredStringFlag(flags, 'id') }
+    )
+    printResult(result, json, ({ reason }) => reason)
+  },
   'agent read': async ({ flags, client, json }) => {
     const limit = getOptionalPositiveIntegerFlag(flags, 'limit')
     if (limit !== undefined && limit > AGENT_READ_MAX_LIMIT) {
