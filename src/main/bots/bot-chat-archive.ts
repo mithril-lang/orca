@@ -105,6 +105,10 @@ export async function archiveBotChat(
   if (row.self) {
     throw new BotChatArchiveRefusal('bot_chat_is_caller', 'A chat cannot archive itself.')
   }
+  // A chat already closed (an earlier Home Chat, a chat ended another way) is not archive's to mark.
+  if (row.closed) {
+    throw new BotChatArchiveRefusal('bot_chat_not_open', 'The chat is already closed.')
+  }
   const sessionId = liveSessionId(chatId)
   const host = requireHost()
   let busy = false

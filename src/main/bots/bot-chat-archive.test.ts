@@ -218,6 +218,12 @@ describe("archiving a bot's chat", () => {
     await expect(restoreBotChat(runtime, bot, OLD_HOME)).rejects.toMatchObject({
       code: 'bot_chat_not_archived'
     })
+    await expect(archiveBotChat(runtime, bot, OLD_HOME, null)).rejects.toMatchObject({
+      code: 'bot_chat_not_open'
+    })
+    await expect(restoreBotChat(runtime, bot, OLD_HOME)).rejects.toMatchObject({
+      code: 'bot_chat_not_archived'
+    })
     expect(await openIds(runtime)).toEqual([HOME, CHAT].sort())
 
     await archiveBotChat(runtime, bot, CHAT, null)
