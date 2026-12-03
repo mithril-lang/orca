@@ -1100,6 +1100,7 @@ export const RPC_PARAMS_BY_METHOD = {
   'agent.launchReplay': AgentLaunchReplay,
   'agent.list': AgentListParams,
   'agent.read': AgentReadParams,
+  'agent.releaseIdle': AgentShowParams,
   'agent.show': AgentShowParams,
   'agentActivity.clear': AgentActivityClearParams,
   'agentActivity.setRead': AgentActivitySetReadParams,

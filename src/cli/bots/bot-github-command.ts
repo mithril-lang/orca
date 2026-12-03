@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
+import type { ChildProcess, SpawnOptions } from 'node:child_process'
+import { spawnProcess } from '@orca/process-host'
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -112,7 +113,7 @@ export async function runWithBotGitHubToken(args: CommandOptions): Promise<{
     const command = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
     const commandArgs =
       process.platform === 'win32' ? ['/d', '/s', '/c', args.command] : ['-c', args.command]
-    const child = (args.spawnImpl ?? spawn)(command, commandArgs, {
+    const options: SpawnOptions = {
       cwd: args.cwd,
       env: {
         ...childEnv,
@@ -121,7 +122,16 @@ export async function runWithBotGitHubToken(args: CommandOptions): Promise<{
         GIT_TERMINAL_PROMPT: '0'
       } satisfies NodeJS.ProcessEnv,
       stdio: ['ignore', 'pipe', 'pipe']
-    })
+    }
+    const child = args.spawnImpl
+      ? args.spawnImpl(command, commandArgs, options)
+      : spawnProcess({
+          program: command,
+          args: commandArgs,
+          cwd: args.cwd,
+          env: options.env,
+          stdio: options.stdio
+        })
     const stdout = args.stdout ?? process.stdout
     const stderr = args.stderr ?? process.stderr
     const stdoutWriter = createTokenRedactingWriter(stdout, token)
