@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
-import type { ChildProcess, SpawnOptions } from 'node:child_process'
+import type { ChildProcess } from 'node:child_process'
+import type { ProcessSpec } from '@orca/process-host/process-spec'
 import { PassThrough } from 'node:stream'
 import { mkdtemp, rm } from 'node:fs/promises'
 import { readFileSync } from 'node:fs'
@@ -21,8 +22,8 @@ describe('GitHub shell command handoff', () => {
     const directory = await mkdtemp(join(tmpdir(), 'orca-gh-command-test-'))
     let askpassSource = ''
     const output: string[] = []
-    const spawn = vi.fn((_command: string, _args: string[], options: SpawnOptions) => {
-      const askpass = options.env?.GIT_ASKPASS ?? ''
+    const spawn = vi.fn((spec: ProcessSpec) => {
+      const askpass = spec.env?.GIT_ASKPASS ?? ''
       askpassSource = readFileSync(askpass, 'utf8')
       const proc = child()
       const stdout = new PassThrough()
@@ -44,6 +45,7 @@ describe('GitHub shell command handoff', () => {
           call: vi.fn().mockResolvedValue({
             result: {
               token: 'ghs_short_lived_secret',
+              // ast-grep-ignore: test-no-wall-clock -- Token validity is checked against the process clock.
               expiresAt: new Date(Date.now() + 60_000).toISOString(),
               repository: 'mithril-lang/mithril-fund'
             }
@@ -60,7 +62,9 @@ describe('GitHub shell command handoff', () => {
       })
       expect(result).toEqual({ exitCode: 0, signal: null })
       expect(spawn).toHaveBeenCalledOnce()
-      const [, argv, options] = spawn.mock.calls[0]
+      const [spec] = spawn.mock.calls[0]
+      const argv = spec.args ?? []
+      const options = spec
       expect(JSON.stringify(argv)).not.toContain('ghs_short_lived_secret')
       expect(options).toMatchObject({ env: { GH_TOKEN: 'ghs_short_lived_secret' } })
       expect(JSON.stringify(options)).not.toContain('bot-capability')
@@ -89,6 +93,7 @@ describe('GitHub shell command handoff', () => {
       call: vi.fn().mockResolvedValue({
         result: {
           token: 'expired',
+          // ast-grep-ignore: test-no-wall-clock -- Expiry verification intentionally uses the process clock.
           expiresAt: new Date(Date.now() - 1).toISOString(),
           repository: 'mithril-lang/orca'
         }

@@ -192,10 +192,26 @@ describe("archiving a bot's chat", () => {
     expect(botForChatArchive(runtime, 'SCOUT', undefined)).toBe(other)
   })
 
-  it('restores only its own chats', async () => {
+  it('refuses a cross-bot caller and restores only a chat archived by this path', async () => {
     const { runtime } = await rig()
+    const { BotChatArchiveRefusal } = await import('./bot-chat-archive-refusal')
+    expect(
+      await archiveBotChat(runtime, bot, CHAT, OTHER_BOT_CHAT).catch(
+        (error: BotChatArchiveRefusal) => error.code
+      )
+    ).toBe('bot_chat_not_found')
     await expect(restoreBotChat(runtime, bot, OTHER_BOT_CHAT)).rejects.toMatchObject({
       code: 'bot_chat_not_found'
+    })
+  })
+
+  it('refuses a closed chat that the archive operation did not close', async () => {
+    const { runtime } = await rig()
+    await expect(restoreBotChat(runtime, bot, CHAT)).rejects.toMatchObject({
+      code: 'bot_chat_not_archived'
+    })
+    await expect(restoreBotChat(runtime, bot, HOME)).rejects.toMatchObject({
+      code: 'bot_chat_not_archived'
     })
   })
 })

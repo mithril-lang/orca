@@ -109,6 +109,9 @@ export async function archiveBotChat(
   if (!(await botChatRow(runtime, bot, chatId, callerSessionId)).closed) {
     throw new BotChatArchiveRefusal('bot_chat_still_open', 'The chat stopped but still takes mail.')
   }
+  runtime
+    .getOrchestrationDb()
+    .recordBotChatArchive(bot.id, chatId, liveSessionId(chatId))
   return { ok: true, chatId, sessionId, closed: true }
 }
 
@@ -119,8 +122,15 @@ export async function restoreBotChat(
   chatId: string
 ): Promise<{ ok: true; chatId: string; closed: false }> {
   const row = await botChatRow(runtime, bot, chatId, null)
+  const rootId = liveSessionId(chatId)
+  if (!runtime.getOrchestrationDb().wasBotChatArchived(bot.id, chatId, rootId)) {
+    throw new BotChatArchiveRefusal(
+      'bot_chat_not_archived',
+      'Only a chat archived through Orca can be restored.'
+    )
+  }
   if (row.closed) {
-    await requireHost().setSessionTabVisibility(liveSessionId(chatId), false, undefined, {
+    await requireHost().setSessionTabVisibility(rootId, false, undefined, {
       background: true
     })
     const after = await botChatRow(runtime, bot, chatId, null)

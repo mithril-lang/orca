@@ -1,4 +1,6 @@
-import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
+import { spawnProcess } from '@orca/process-host'
+import type { ChildProcess } from 'node:child_process'
+import type { ProcessSpec } from '@orca/process-host/process-spec'
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,7 +21,7 @@ type CommandOptions = {
   repository: string
   command: string
   env: NodeJS.ProcessEnv
-  spawnImpl?: (command: string, args: string[], options: SpawnOptions) => ChildProcess
+  spawnImpl?: (spec: ProcessSpec) => ChildProcess
   makeTempDir?: () => Promise<string>
   stdout?: { write(chunk: string | Uint8Array): unknown }
   stderr?: { write(chunk: string | Uint8Array): unknown }
@@ -112,7 +114,9 @@ export async function runWithBotGitHubToken(args: CommandOptions): Promise<{
     const command = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
     const commandArgs =
       process.platform === 'win32' ? ['/d', '/s', '/c', args.command] : ['-c', args.command]
-    const child = (args.spawnImpl ?? spawn)(command, commandArgs, {
+    const child = (args.spawnImpl ?? spawnProcess)({
+      program: command,
+      args: commandArgs,
       cwd: args.cwd,
       env: {
         ...childEnv,

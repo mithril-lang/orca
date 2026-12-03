@@ -3,6 +3,7 @@ import { attachAttemptObservationStore } from './attempt-observation-store'
 import { attachBotRequestStore } from './bot-requests/bot-request-store'
 import { attachBotConversationActsForStore } from './bot-requests/bot-conversation-acts-for-store'
 import { attachBotRunResendStore } from './bot-requests/bot-run-resend-store'
+import { attachBotChatArchiveStore } from './bot-requests/bot-chat-archives'
 import { attachBotRequestOutcomes } from './bot-requests/bot-request-outcomes'
 import { attachCoordinatorRunStore } from './coordinator-runs/coordinator-run-store'
 import { attachDecisionGateStore } from './decision-gates/decision-gate-store'
@@ -73,6 +74,7 @@ export function attachOrchestrationDbMethods(ctor: { prototype: object }): void 
   attachBotRequestStore(ctor)
   attachBotConversationActsForStore(ctor)
   attachBotRunResendStore(ctor)
+  attachBotChatArchiveStore(ctor)
   attachBotRequestOutcomes(ctor)
   attachCreateTables(ctor)
   attachSchemaMigrate(ctor)
