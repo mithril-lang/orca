@@ -1,4 +1,5 @@
-import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process'
+import type { ChildProcess, SpawnOptions } from 'node:child_process'
+import { spawnProcess } from '@orca/process-host'
 import { chmod, mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -112,7 +113,7 @@ export async function runWithBotGitHubToken(args: CommandOptions): Promise<{
     const command = process.platform === 'win32' ? 'cmd.exe' : '/bin/sh'
     const commandArgs =
       process.platform === 'win32' ? ['/d', '/s', '/c', args.command] : ['-c', args.command]
-    const child = (args.spawnImpl ?? spawn)(command, commandArgs, {
+    const child = (args.spawnImpl ?? spawnHosted)(command, commandArgs, {
       cwd: args.cwd,
       env: {
         ...childEnv,
@@ -164,4 +165,14 @@ export const BOT_GITHUB_COMMAND_HANDLER: CommandHandler = async ({ flags, client
   if (result.exitCode !== 0) {
     process.exitCode = result.exitCode ?? 1
   }
+}
+
+function spawnHosted(command: string, args: string[], options: SpawnOptions): ChildProcess {
+  return spawnProcess({
+    program: command,
+    args,
+    ...(typeof options.cwd === 'string' ? { cwd: options.cwd } : {}),
+    env: options.env,
+    stdio: options.stdio
+  })
 }

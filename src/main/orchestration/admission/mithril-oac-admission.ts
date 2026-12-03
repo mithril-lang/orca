@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process'
+import { runProcess } from '@orca/process-host'
 import { z } from 'zod'
 import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type {
@@ -69,31 +69,36 @@ function nodeInvocation(options: { executable?: string; cli?: string }): {
   return { executable: 'mithril-oac', args: [] }
 }
 
-function execute(
+async function execute(
   executable: string,
   args: readonly string[],
   timeoutMs: number
 ): Promise<AdmissionCommandResult> {
-  return new Promise((resolve) => {
-    execFile(
-      executable,
-      [...args],
-      { timeout: timeoutMs, maxBuffer: 8 * 1024 * 1024 },
-      (error, stdout, stderr) => {
-        const failure = error
-        resolve({
-          exitCode: typeof failure?.code === 'number' ? failure.code : failure ? null : 0,
-          stdout: String(stdout),
-          stderr: String(stderr),
-          error: failure
-            ? failure.killed
-              ? `admission timed out after ${timeoutMs}ms`
-              : failure.message
-            : null
-        })
-      }
-    )
-  })
+  try {
+    const ran = await runProcess({
+      program: executable,
+      args,
+      timeoutMs,
+      maxOutputBytes: 8 * 1024 * 1024
+    })
+    return {
+      exitCode: ran.timedOut ? null : ran.code,
+      stdout: ran.stdout,
+      stderr: ran.stderr,
+      error: ran.timedOut
+        ? `admission timed out after ${timeoutMs}ms`
+        : ran.code === 0
+          ? null
+          : `Command failed with exit ${ran.code ?? ran.signal ?? 'unknown'}`
+    }
+  } catch (error) {
+    return {
+      exitCode: null,
+      stdout: '',
+      stderr: '',
+      error: error instanceof Error ? error.message : String(error)
+    }
+  }
 }
 
 /** The only Orca-side interpreter for the shared admission contract. */
