@@ -11,9 +11,10 @@ import type { NativeChatTabSession } from '../../../tab-bar/session-actions/tab-
 import { useDocumentDarkTheme } from '@/hooks/theme/use-document-dark-theme'
 import { useStructuredChatPaneActions } from './use-structured-chat-pane-actions'
 import { NativeChatResumeInCliButton } from './NativeChatResumeInCliButton'
-import { useBotForWorkspace } from '../../../bots/bot-workspace'
+import { useBotForChatTab } from '../../../bots/bot-workspace'
 import { BotHomeBanner } from '../../../bots/home-chat/BotHomeBanner'
 import { isHostedBotChatTab } from '../../../../../../shared/bots/bot-home-tab'
+import { hostlessChatsAreLocal } from '@/lib/workspace/ownership/recorded-workspace-owner'
 import { useBotHomeRuleApplies } from '@/lib/bot-host-status'
 import { NativeChatSettingsButton } from '../../appearance/NativeChatSettingsButton'
 import type { NativeChatStructuredViewProps } from '../../native-chat-view-types'
@@ -48,7 +49,7 @@ export function NativeChatPaneHeader({
     (state) =>
       state.unifiedTabsByWorktree[worktreeId]?.find((entry) => entry.id === tabId)?.executionHostId
   )
-  const bot = useBotForWorkspace(worktreeId, tabHostId)
+  const bot = useBotForChatTab(worktreeId, tabHostId)
   // A bot's chats stay native chats.
   const onBotPage = bot !== null
   const homeRule = useBotHomeRuleApplies(bot)
@@ -58,7 +59,7 @@ export function NativeChatPaneHeader({
       state.workspaceSessionReady &&
       tab &&
       tab.entityId === nativeChat.sessionId &&
-      isHostedBotChatTab(tab, bot)
+      isHostedBotChatTab(tab, bot, hostlessChatsAreLocal(state, worktreeId))
     )
   })
   const documentDark = useDocumentDarkTheme()
@@ -69,6 +70,7 @@ export function NativeChatPaneHeader({
     'components.agentSessionContinuation.handOffToAnotherAgent',
     'Hand off to agent'
   )
+  const homeBot = hostedChat && homeRule && bot?.chatSessionId === nativeChat.sessionId ? bot : null
   return (
     <div
       className="pane-title-bar z-20"
@@ -77,7 +79,7 @@ export function NativeChatPaneHeader({
       data-pane-title-surface={light ? 'light' : 'dark'}
       style={HEADER_STYLE}
     >
-      {hostedChat && homeRule && bot ? <BotHomeBanner bot={bot} /> : null}
+      {homeBot ? <BotHomeBanner bot={homeBot} /> : null}
       <div className="pane-title-actions ml-auto flex shrink-0 items-center gap-0">
         {handOff && focused ? (
           <Tooltip>
