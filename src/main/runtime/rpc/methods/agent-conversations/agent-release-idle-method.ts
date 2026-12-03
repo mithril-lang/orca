@@ -8,6 +8,7 @@ export type AgentReleaseIdleResult = {
   released: boolean
   reason:
     | 'not-local-native-chat'
+    | 'lineage-unverifiable'
     | 'no-loaded-provider'
     | 'provider-released'
     | 'provider-still-loaded'
