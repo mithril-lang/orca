@@ -13,7 +13,7 @@ import { readBotChats } from '../runtime/rpc/methods/bots-chats'
 import { sendBotItemMail } from '../runtime/rpc/methods/bots-items-mail'
 import type { BotItemMail } from './bot-items-schema'
 import { BOT_CHATS_ARCHIVE_METHODS } from '../runtime/rpc/methods/bots-chats-archive'
-import type { Bot } from '../../shared/bot-types'
+import { BOT_ARCHIVED_CHATS_MAX, type Bot } from '../../shared/bot-types'
 import { archiveBotChat, botForChatArchive, restoreBotChat } from './bot-chat-archive'
 import { makeTestBot } from './bot.test-fixture'
 
@@ -139,6 +139,29 @@ const openIds = async (runtime: OrcaRuntimeService) =>
   (await readBotChats(runtime, bot, null)).map((row) => row.id).sort()
 
 describe("archiving a bot's chat", () => {
+  it('keeps the oldest chat restorable when the archive is full', async () => {
+    const { runtime } = await rig()
+    const archivedChats = [
+      OLD_HOME,
+      ...Array.from({ length: BOT_ARCHIVED_CHATS_MAX - 1 }, (_, index) => `archived-${index}`)
+    ]
+    saved = { ...saved, archivedChats }
+
+    await expect(archiveBotChat(runtime, bot, CHAT, null)).rejects.toMatchObject({
+      code: 'bot_chat_archive_capacity'
+    })
+    expect(close).not.toHaveBeenCalled()
+    expect(saved.archivedChats).toEqual(archivedChats)
+    await expect(restoreBotChat(runtime, bot, OLD_HOME)).resolves.toMatchObject({
+      chatId: OLD_HOME,
+      closed: false
+    })
+    await expect(archiveBotChat(runtime, bot, CHAT, null)).resolves.toMatchObject({
+      chatId: CHAT,
+      closed: true
+    })
+  })
+
   it('stops it and closes it for good: listed closed only under --all, history kept', async () => {
     const { store, runtime } = await rig()
 

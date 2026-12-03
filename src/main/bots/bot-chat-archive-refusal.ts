@@ -12,6 +12,7 @@ export type BotChatArchiveRefusalCode =
   | 'bot_chat_not_archived'
   | 'bot_chat_not_open'
   | 'bot_chat_state_unknown'
+  | 'bot_chat_archive_capacity'
 
 export class BotChatArchiveRefusal extends Error {
   constructor(

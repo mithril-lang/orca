@@ -56,9 +56,13 @@ function isArchived(bots: ArchiveMarks, bot: Bot, chatId: string): boolean {
 function markArchived(bots: ArchiveMarks, bot: Bot, chatId: string, archived: boolean) {
   return bots.update(bot.id, (saved) => {
     const others = (saved.archivedChats ?? []).filter((id) => id !== chatId)
-    return {
-      archivedChats: archived ? [...others.slice(-(BOT_ARCHIVED_CHATS_MAX - 1)), chatId] : others
+    if (archived && others.length >= BOT_ARCHIVED_CHATS_MAX) {
+      throw new BotChatArchiveRefusal(
+        'bot_chat_archive_capacity',
+        'Restore an archived chat before archiving another.'
+      )
     }
+    return { archivedChats: archived ? [...others, chatId] : others }
   })
 }
 

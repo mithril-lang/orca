@@ -73,7 +73,7 @@ export function isBotAgent(agent: string): agent is BotAgent {
 
 export const BOT_NAME_MAX_LENGTH = 64
 export const BOT_HANDED_PAIRED_WORKSPACES_MAX = 50
-/** Archived chats a bot remembers for restore; the oldest are forgotten past this. */
+/** Maximum archived chats per bot. Restore a chat to free a slot. */
 export const BOT_ARCHIVED_CHATS_MAX = 200
 export const BOT_MAX_MEMBERS = 200
 
