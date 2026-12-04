@@ -1,4 +1,5 @@
 import { mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -15,12 +16,22 @@ import { ORCHESTRATION_METHODS } from '../../../orchestration'
 import '../launch/worker-opencode-model-preflight'
 import '../../../../../../../../shared/rpc-contract/orchestration/orchestration-federation-start-params'
 
+const admissionMock = vi.hoisted(() => vi.fn())
+vi.mock(
+  '../../../../../../../orchestration/admission/mithril-oac-admission',
+  async (importOriginal) => ({
+    ...(await importOriginal()),
+    mithrilOacAdmissionRunner: admissionMock
+  })
+)
+
 describe('orchestration new-worktree workers', () => {
   const coordinatorPaneKey = 'tab_coord:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
   let db: OrchestrationDb
   let runtime: OrcaRuntimeService
   let runId: string
   const paths: string[] = []
+  let preflightRepoPath: string
 
   beforeEach(() => {
     db = new OrchestrationDb(':memory:')
@@ -31,6 +42,30 @@ describe('orchestration new-worktree workers', () => {
       coordinatorHandle: 'term_coord',
       coordinatorPaneKey
     }).id
+    preflightRepoPath = mkdtempSync(join(tmpdir(), 'orca-worker-start-placement-'))
+    paths.push(preflightRepoPath)
+    const remotePath = join(preflightRepoPath, 'remote.git')
+    const repoPath = join(preflightRepoPath, 'repo')
+    execFileSync('git', ['init', '--bare', '--quiet', remotePath])
+    execFileSync('git', ['init', '--quiet', repoPath])
+    execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoPath })
+    execFileSync('git', ['config', 'user.name', 'Preflight Test'], { cwd: repoPath })
+    execFileSync('git', ['commit', '--allow-empty', '--quiet', '-m', 'base'], { cwd: repoPath })
+    execFileSync('git', ['remote', 'add', 'origin', remotePath], { cwd: repoPath })
+    execFileSync('git', ['push', '--quiet', 'origin', 'HEAD:refs/heads/main'], { cwd: repoPath })
+    preflightRepoPath = repoPath
+    admissionMock.mockReset().mockResolvedValue({
+      exitCode: 0,
+      admitted: true,
+      enforcement: 'enforce',
+      decision: 'admit',
+      rule: 'test-admit',
+      stdoutTail: '',
+      stderrTail: '',
+      startedAt: 1,
+      completedAt: 2,
+      error: null
+    })
     vi.spyOn(runtime, 'getTerminalPaneKey').mockImplementation((handle) =>
       handle === 'term_coord'
         ? coordinatorPaneKey
@@ -53,8 +88,26 @@ describe('orchestration new-worktree workers', () => {
     } as never)
     vi.spyOn(runtime, 'showRepo').mockResolvedValue({
       id: 'repo',
-      kind: 'git'
-    } as never)
+      kind: 'git',
+      path: preflightRepoPath,
+      displayName: 'Repo',
+      badgeColor: '',
+      addedAt: 0
+    })
+    vi.spyOn(runtime, 'showTerminalWorkspaceLaunchScope').mockResolvedValue({
+      id: 'repo::parent',
+      path: preflightRepoPath,
+      connectionId: null,
+      repo: {
+        id: 'repo',
+        kind: 'git',
+        path: preflightRepoPath,
+        displayName: 'Repo',
+        badgeColor: '',
+        addedAt: 0
+      },
+      folderWorkspace: null
+    })
     vi.spyOn(runtime, 'createTerminal')
     vi.spyOn(runtime, 'listTerminals').mockResolvedValue({
       terminals: [{ handle: 'term_worker', title: 'Codex' }],
@@ -195,7 +248,6 @@ describe('orchestration new-worktree workers', () => {
       new Error('connection closed before dispatch input was accepted')
     )
     const task = db.createTask({ spec: 'recover dispatch input', runId })
-    const dispatcher = new RpcDispatcher({ runtime, methods: ORCHESTRATION_METHODS })
     const request: RpcRequest = {
       id: 'rpc_worker_start',
       authToken: 'caller-token',
@@ -211,6 +263,7 @@ describe('orchestration new-worktree workers', () => {
       }
     }
 
+    const dispatcher = new RpcDispatcher({ runtime, methods: ORCHESTRATION_METHODS })
     const first = await dispatcher.dispatch(request)
     if (!first.ok) {
       throw new Error(`Initial worker start failed: ${first.error.code}`)
