@@ -44,6 +44,26 @@ describe('classifyWorkerStartFailure', () => {
     })
   })
 
+  it('preserves structured capacity evidence supplied by admission', () => {
+    const error = new OrchestrationError('capacity_exhausted', 'disk is full', {
+      effectsApplied: false,
+      failure: {
+        class: 'capacity_deferred',
+        reason: 'capacity_limit',
+        resource: 'disk',
+        retryOwner: 'organizer'
+      }
+    })
+    expect(classifyWorkerStartFailure(error, 'terminal_create')).toEqual({
+      class: 'capacity_deferred',
+      reason: 'capacity_limit',
+      resource: 'disk',
+      stage: 'terminal_create',
+      effectsApplied: false,
+      retryOwner: 'organizer'
+    })
+  })
+
   it('classifies the bounded worktree deadline we saw from git', () => {
     expect(
       classifyWorkerStartFailure(new GitCommandTimeoutError(180_000), 'worktree_create')
@@ -144,6 +164,6 @@ describe('classifyWorkerStartFailure', () => {
         new Error('The runtime restarted before worker-start reached a terminal receipt.'),
         'terminal_create'
       )
-    ).toMatchObject({ class: 'post_launch_interrupted', reason: 'start_failed' })
+    ).toMatchObject({ class: 'post_launch_interrupted', reason: 'runtime_restarted' })
   })
 })

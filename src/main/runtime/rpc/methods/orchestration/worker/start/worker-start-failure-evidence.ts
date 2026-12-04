@@ -7,6 +7,7 @@ import type {
   WorkerStartFailureReason,
   WorkerStartSessionEvidence
 } from './worker-start-failure-types'
+import { structuredFailureFact } from './worker-start-failure-evidence-structured'
 
 type FailureFact = Omit<WorkerStartFailure, 'stage' | 'effectsApplied'>
 
@@ -37,6 +38,10 @@ export function classifyFailureFact(error: unknown, stage: string): FailureFact 
   const orchestration = error instanceof OrchestrationError ? error : null
   if (orchestration?.code === 'worker_start_preflight_failed') {
     return preflightFact(orchestration.data)
+  }
+  const structured = structuredFailureFact(error)
+  if (structured) {
+    return structured
   }
   const capacity = capacityFact(orchestration)
   if (capacity) {
@@ -74,12 +79,9 @@ export function classifyFailureFact(error: unknown, stage: string): FailureFact 
   ) {
     return { class: 'bootstrap_timeout', reason: 'worktree_timeout', retryOwner: 'organizer' }
   }
-  if (isPostLaunchInterruption(error, stage)) {
-    return {
-      class: 'post_launch_interrupted',
-      reason: 'start_failed',
-      retryOwner: 'same-worker'
-    }
+  const postLaunch = postLaunchFact(error, stage)
+  if (postLaunch) {
+    return postLaunch
   }
   return { class: 'unclassified', reason: 'unknown', retryOwner: null }
 }
@@ -142,14 +144,13 @@ function sessionFact(error: unknown, orchestration: OrchestrationError | null): 
     return {
       class: 'session_state_refused',
       reason: 'terminal_busy',
-      session: { code: 'agent_session_conflict', details: { reason: 'conversationHeldElsewhere' } },
       retryOwner: 'same-worker'
     }
   }
   if (isAgentSessionRefusalError(error)) {
     return sessionReasonFact(sessionEvidence(error.refusal))
   }
-  const candidate = error as { name?: unknown; reason?: unknown; refusal?: unknown } | null
+  const candidate = isRecord(error) ? error : null
   if (
     candidate?.name === 'AgentSessionPreSpawnError' &&
     candidate.reason === 'launchFolderMissing'
@@ -260,16 +261,24 @@ function resourceExhaustionFact(error: unknown, stage: string): boolean {
   )
 }
 
-function isPostLaunchInterruption(error: unknown, stage: string): boolean {
+function postLaunchFact(error: unknown, stage: string): FailureFact | null {
   if (stage === 'agent_readiness' || stage === 'dispatch_input' || stage === 'turn_observation') {
-    return true
+    return { class: 'post_launch_interrupted', reason: 'start_failed', retryOwner: 'same-worker' }
   }
   if (error instanceof OrchestrationError && error.code === 'worker_start_outcome_unknown') {
-    return true
+    return { class: 'post_launch_interrupted', reason: 'start_failed', retryOwner: 'same-worker' }
   }
-  return /(?:startFailed|process (?:could not|couldn't) start|spawn.*(?:ENOENT|EACCES)|runtime restarted|restarted before|host restarted)/i.test(
-    message(error)
-  )
+  const text = message(error)
+  if (/runtime restarted|restarted before|host restarted/i.test(text)) {
+    return {
+      class: 'post_launch_interrupted',
+      reason: 'runtime_restarted',
+      retryOwner: 'same-worker'
+    }
+  }
+  return /(?:startFailed|process (?:could not|couldn't) start|spawn.*(?:ENOENT|EACCES))/i.test(text)
+    ? { class: 'post_launch_interrupted', reason: 'start_failed', retryOwner: 'same-worker' }
+    : null
 }
 
 function errorReason(error: unknown): string | null {

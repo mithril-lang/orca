@@ -22,6 +22,9 @@ import {
   type AppEnvironment
 } from '../../../../../../../shared/app-lifecycle/app-environment'
 import { getWorkerTerminalAutoReleaseScheduler } from '../../../../../orchestration/terminal-authority/release/worker-terminal-auto-release-scheduler'
+import { createWorkerReleaseTestRepo } from './worker-release-test-repo'
+import { installWorkerReleaseWorkspaceFixture } from './worker-release-runtime-fixture'
+import { admittedWorkerReleaseTestRunner } from './worker-release-admission-fixture'
 
 type WorkerStartOptions = { terminal?: string; agent?: TuiAgent }
 
@@ -96,6 +99,7 @@ export function createOrchestrationWorkerReleaseHarness(): OrchestrationWorkerRe
   let inspectProcessLiveness: ReturnType<typeof vi.fn>
   let userDataDir: string | undefined
   let previousEnvironment: AppEnvironment | null = null
+  let fixtureRepo: { repoPath: string; remove: () => void } | undefined
 
   const coordinatorPaneKey = 'tab_coord:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa'
   const workerPaneKey = 'tab_worker:bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb'
@@ -115,6 +119,7 @@ export function createOrchestrationWorkerReleaseHarness(): OrchestrationWorkerRe
         getAppMetrics: () => []
       })
     }
+    fixtureRepo = createWorkerReleaseTestRepo()
     startRuntime()
     activeRunId = db.createRun({
       objective: 'Release test Run',
@@ -133,8 +138,8 @@ export function createOrchestrationWorkerReleaseHarness(): OrchestrationWorkerRe
       runtime.setOrchestrationDb(db)
     }
     dbOpen = true
-    configureRuntime()
     ctx = { runtime }
+    configureRuntime()
   }
 
   function restart(): void {
@@ -143,6 +148,7 @@ export function createOrchestrationWorkerReleaseHarness(): OrchestrationWorkerRe
     dbOpen = false
     vi.restoreAllMocks()
     startRuntime()
+    fixtureRepo ??= createWorkerReleaseTestRepo()
   }
 
   function configureRuntime(): void {
@@ -173,9 +179,11 @@ export function createOrchestrationWorkerReleaseHarness(): OrchestrationWorkerRe
         : null
     )
     vi.spyOn(runtime, 'validateOrchestrationAgentLauncher').mockImplementation(() => {})
+    ctx = { ...ctx, admissionRunner: admittedWorkerReleaseTestRunner() }
     vi.spyOn(runtime, 'showTerminal').mockImplementation(
       async (handle) => ({ handle, worktreeId: 'repo::worktree', status: 'running' }) as never
     )
+    installWorkerReleaseWorkspaceFixture(runtime, fixtureRepo!.repoPath)
     vi.spyOn(runtime, 'showManagedTerminalWorkspace').mockResolvedValue({
       id: 'repo::worktree'
     } as never)
@@ -224,6 +232,8 @@ export function createOrchestrationWorkerReleaseHarness(): OrchestrationWorkerRe
       setAppEnvironment(previousEnvironment)
       previousEnvironment = null
     }
+    fixtureRepo?.remove()
+    fixtureRepo = undefined
   }
 
   function findMethod(name: string): RpcMethod {
