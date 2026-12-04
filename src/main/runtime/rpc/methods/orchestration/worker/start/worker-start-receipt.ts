@@ -13,6 +13,7 @@ import type { OrchestrationWorkerLaunchReceipt } from './launch/worker-launch-pr
 import type { AgentLaunchModeReceipt as WorkerStartModeReceipt } from '../../../../../../../shared/agent-launch/contracts/agent-launch-intent'
 import { replaceDispatchCapabilities } from '../../../../../orchestration/terminal-authority/views/worker-terminal-redaction'
 import { redactString } from '../../../../../../../shared/observability/redactor'
+import { classifyWorkerStartFailure } from './worker-start-failure-taxonomy'
 
 type WorkerStartFailureArgs = {
   runtime: OrcaRuntimeService
@@ -85,6 +86,7 @@ function failedWorkerStartReceipt(args: WorkerStartFailureArgs): unknown {
         (args.error instanceof Error ? args.error.message : String(args.error))
     ).value
   )
+  const failure = classifyWorkerStartFailure(args.error, args.failedStage)
   const unknown = isUnknownWorkerStartOutcome(args.error, args.failedStage)
   const worker = unknown
     ? args.db.markWorkerStartUnknown(args.dispatchId, args.failedStage, reason)
@@ -109,6 +111,8 @@ function failedWorkerStartReceipt(args: WorkerStartFailureArgs): unknown {
     state: worker.state === 'start_unknown' ? 'outcome_unknown' : worker.state,
     stage: worker.stage,
     failedStage: args.failedStage,
+    failure,
+    effectsApplied: !unknown,
     lastError: reason,
     setup: args.setup,
     launch: args.launch,

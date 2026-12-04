@@ -73,8 +73,62 @@ describe('worker-start preflight and capacity are independent outcomes', () => {
     })
 
     expect(result).toMatchObject({
-      value: { status: 'queued' },
+      value: {
+        status: 'queued',
+        failure: {
+          class: 'capacity_deferred',
+          reason: 'capacity_limit',
+          resource: 'worker',
+          retryOwner: 'organizer'
+        }
+      },
       capacity: { status: 'deferred', reason: { limit: 'workers' } }
+    })
+    gate.dispose()
+  })
+
+  it('returns structured capacity evidence when a caller cannot queue', async () => {
+    const gate = new CapacityGate(
+      {
+        settings: () => ({ capacityAdmission: { mode: 'off' } }),
+        activeWorkers: () => ({ normal: 0, build_test: 0 }),
+        activeBotTurns: () => 0,
+        sessions: async () => ({ live: 0, idle: 0 }),
+        liveWorktrees: async () => 0
+      },
+      'linux',
+      {}
+    )
+    vi.spyOn(gate, 'admitOrQueue').mockResolvedValue({
+      refused: {
+        limit: 'memory_headroom',
+        current: 1,
+        max: 6,
+        unit: 'gb',
+        message: 'memory is low'
+      }
+    })
+
+    await expect(
+      admitLocalWorkerStart({
+        gate,
+        params: { worktree: 'new-top-level' },
+        exempt: false,
+        peerCaller: true,
+        start: async () => ({ state: 'ready' }),
+        onQueued: () => {}
+      })
+    ).rejects.toMatchObject({
+      code: 'capacity_exhausted',
+      data: {
+        effectsApplied: false,
+        failure: {
+          class: 'capacity_deferred',
+          reason: 'capacity_limit',
+          resource: 'memory',
+          retryOwner: 'organizer'
+        }
+      }
     })
     gate.dispose()
   })

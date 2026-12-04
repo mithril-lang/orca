@@ -27,6 +27,8 @@ const emptyRemoteEvidence = {
 
 export type WorkerStartPreflightEvidence = {
   status: 'passed' | 'failed'
+  failureClass?: 'preflight_refused'
+  reason?: 'workspace_path_missing' | 'remote_unreadable' | 'base_ref_unresolved'
   paths: string[]
   workspacePath: string | null
   repoPath: string | null
@@ -60,8 +62,17 @@ export async function preflightWorkerStart(args: {
   coordinatorWorkspaceId?: string
   caller?: OrchestrationEntryCaller
   from: string
-  params: Pick<z.infer<typeof WorkerStartParams>, 'worktree' | 'repo' | 'baseBranch'>
+  params: Pick<z.infer<typeof WorkerStartParams>, 'worktree' | 'repo' | 'baseBranch' | 'terminal'>
 }): Promise<WorkerStartPreflightEvidence> {
+  if (args.params.terminal && !args.params.worktree) {
+    return {
+      status: 'passed',
+      paths: [],
+      workspacePath: null,
+      repoPath: null,
+      ...emptyRemoteEvidence
+    }
+  }
   let workspace: Awaited<ReturnType<typeof resolvePreflightWorkspace>>
   try {
     workspace = await resolvePreflightWorkspace(args)
@@ -69,6 +80,8 @@ export async function preflightWorkerStart(args: {
     throw new WorkerStartPreflightError(
       {
         status: 'failed',
+        failureClass: 'preflight_refused',
+        reason: 'workspace_path_missing',
         paths: [],
         workspacePath: null,
         repoPath: null,
@@ -93,6 +106,8 @@ export async function preflightWorkerStart(args: {
       throw new WorkerStartPreflightError(
         {
           status: 'failed',
+          failureClass: 'preflight_refused',
+          reason: 'remote_unreadable',
           paths: [workspacePath, repoPath],
           workspacePath,
           repoPath,

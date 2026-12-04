@@ -23,14 +23,14 @@ export async function preflightRemoteBase(args: {
     baseRef = args.baseBranch ?? (await getDefaultBaseRefAsync(args.repoPath, args.gitOptions))
   } catch {
     throw new WorkerStartPreflightError(
-      failedEvidence(args.paths, args.repoPath, emptyRemoteEvidence),
+      failedEvidence(args.paths, args.repoPath, emptyRemoteEvidence, 'base_ref_unresolved'),
       'base_ref_unresolved',
       'worker-start could not resolve a base ref for this repository. Pass --base-branch and try again. No effects were applied.'
     )
   }
   if (!baseRef?.trim()) {
     throw new WorkerStartPreflightError(
-      failedEvidence(args.paths, args.repoPath, emptyRemoteEvidence),
+      failedEvidence(args.paths, args.repoPath, emptyRemoteEvidence, 'base_ref_unresolved'),
       'base_ref_unresolved',
       'worker-start could not resolve a base ref for this repository. Pass --base-branch and try again. No effects were applied.'
     )
@@ -40,7 +40,7 @@ export async function preflightRemoteBase(args: {
     remotes = await snapshotRemoteNames(args.repoPath, args.gitOptions)
   } catch {
     throw new WorkerStartPreflightError(
-      failedEvidence(args.paths, args.repoPath, emptyRemoteEvidence),
+      failedEvidence(args.paths, args.repoPath, emptyRemoteEvidence, 'remote_unreadable'),
       'remote_unreadable',
       `worker-start could not read the configured remotes for ${args.repoPath}. Repair the repository configuration and try again. No effects were applied.`
     )
@@ -51,7 +51,12 @@ export async function preflightRemoteBase(args: {
     remote = parsed?.remote ?? (await getDefaultRemote(args.repoPath, args.gitOptions, remotes))
   } catch {
     throw new WorkerStartPreflightError(
-      failedEvidence(args.paths, args.repoPath, { ...emptyRemoteEvidence, baseRef }),
+      failedEvidence(
+        args.paths,
+        args.repoPath,
+        { ...emptyRemoteEvidence, baseRef },
+        'remote_unreadable'
+      ),
       'remote_unreadable',
       `worker-start could not choose a readable remote for ${args.repoPath}. Configure one remote or pass a qualified base ref. No effects were applied.`
     )
@@ -67,7 +72,12 @@ export async function preflightRemoteBase(args: {
   } catch {}
   if (!remoteUrl) {
     throw new WorkerStartPreflightError(
-      failedEvidence(args.paths, args.repoPath, { ...emptyRemoteEvidence, remote, baseRef }),
+      failedEvidence(
+        args.paths,
+        args.repoPath,
+        { ...emptyRemoteEvidence, remote, baseRef },
+        'remote_unreadable'
+      ),
       'remote_unreadable',
       `worker-start could not read remote "${remote}" for ${args.repoPath}. No effects were applied.`
     )
@@ -82,12 +92,17 @@ export async function preflightRemoteBase(args: {
     })
   } catch {
     throw new WorkerStartPreflightError(
-      failedEvidence(args.paths, args.repoPath, {
-        ...emptyRemoteEvidence,
-        remote,
-        remoteUrl: shownRemoteUrl,
-        baseRef
-      }),
+      failedEvidence(
+        args.paths,
+        args.repoPath,
+        {
+          ...emptyRemoteEvidence,
+          remote,
+          remoteUrl: shownRemoteUrl,
+          baseRef
+        },
+        'remote_unreadable'
+      ),
       'remote_unreadable',
       `worker-start could not read remote "${remote}" at ${shownRemoteUrl}. Check the remote URL and credentials. No effects were applied.`
     )
@@ -110,13 +125,18 @@ export async function preflightRemoteBase(args: {
     }
   }
   throw new WorkerStartPreflightError(
-    failedEvidence(args.paths, args.repoPath, {
-      ...emptyRemoteEvidence,
-      remote,
-      remoteUrl: shownRemoteUrl,
-      baseRef,
-      remoteRef: candidates[0] ?? null
-    }),
+    failedEvidence(
+      args.paths,
+      args.repoPath,
+      {
+        ...emptyRemoteEvidence,
+        remote,
+        remoteUrl: shownRemoteUrl,
+        baseRef,
+        remoteRef: candidates[0] ?? null
+      },
+      'base_ref_unresolved'
+    ),
     'base_ref_unresolved',
     `worker-start could not resolve base ref "${baseRef}" on remote "${remote}". Check --base-branch and try again. No effects were applied.`
   )
@@ -131,6 +151,8 @@ export async function assertWorkerPreflightDirectory(path: string, paths: string
   throw new WorkerStartPreflightError(
     {
       status: 'failed',
+      failureClass: 'preflight_refused',
+      reason: 'workspace_path_missing',
       paths,
       workspacePath: path,
       repoPath: path,
@@ -155,9 +177,18 @@ function failedEvidence(
   values: Pick<
     WorkerStartPreflightEvidence,
     'remote' | 'remoteUrl' | 'baseRef' | 'remoteRef' | 'remoteOid'
-  >
+  >,
+  reason: 'remote_unreadable' | 'base_ref_unresolved'
 ): FailedWorkerStartPreflightEvidence {
-  return { status: 'failed', paths, workspacePath: paths[0] ?? null, repoPath, ...values }
+  return {
+    status: 'failed',
+    failureClass: 'preflight_refused',
+    reason,
+    paths,
+    workspacePath: paths[0] ?? null,
+    repoPath,
+    ...values
+  }
 }
 
 function parseRemoteBase(

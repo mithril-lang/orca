@@ -62,14 +62,53 @@ export async function admitLocalWorkerStart(input: {
     throw new OrchestrationError(
       'capacity_exhausted',
       `This server is at capacity: ${result.refused.message}. No effects were applied; ${hint ?? 'retry later.'}`,
-      { effectsApplied: false, capacity: result.refused }
+      {
+        effectsApplied: false,
+        capacity: result.refused,
+        failure: {
+          class: 'capacity_deferred',
+          reason: 'capacity_limit',
+          retryOwner: 'organizer',
+          ...capacityResource(result.refused.limit)
+        }
+      }
     )
   }
   if ('started' in result) {
     return { value: result.started, capacity: { status: 'admitted', reason: null } }
   }
   input.onQueued()
-  return { value: result.queued, capacity: { status: 'deferred', reason: result.queued.reason } }
+  return {
+    value: {
+      ...result.queued,
+      failure: {
+        class: 'capacity_deferred',
+        reason: 'capacity_limit',
+        retryOwner: 'organizer',
+        ...capacityResource(result.queued.reason.limit)
+      }
+    },
+    capacity: { status: 'deferred', reason: result.queued.reason }
+  }
+}
+
+const CAPACITY_RESOURCES: Record<string, string> = {
+  internal_disk: 'disk',
+  worktree_volume: 'disk',
+  swap: 'memory',
+  memory_headroom: 'memory',
+  build_test_memory_headroom: 'memory',
+  workers: 'worker',
+  workers_normal: 'worker',
+  workers_build_test: 'worker',
+  workspace_workers: 'worker',
+  live_sessions: 'live_session',
+  live_worktrees: 'worktree_count'
+}
+
+function capacityResource(limit: string): { resource?: string } {
+  const resource = CAPACITY_RESOURCES[limit]
+  return resource ? { resource } : {}
 }
 
 function workerLabel(params: WorkerStartCapacityParams, task?: TaskRow): string {

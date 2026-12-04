@@ -93,10 +93,19 @@ describe('worker-start repo, remote and base-ref preflight', () => {
     ).rejects.toMatchObject({
       code: 'worker_start_preflight_failed',
       reason: 'workspace_path_missing',
-      evidence: { status: 'failed', workspacePath: missing },
+      evidence: {
+        status: 'failed',
+        failureClass: 'preflight_refused',
+        reason: 'workspace_path_missing',
+        workspacePath: missing
+      },
       data: {
         effectsApplied: false,
-        preflight: { status: 'failed' },
+        preflight: {
+          status: 'failed',
+          failureClass: 'preflight_refused',
+          reason: 'workspace_path_missing'
+        },
         admission: null,
         capacity: null
       }
