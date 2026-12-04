@@ -41,6 +41,8 @@ import {
   recordWorkerLaunchObservation,
   workerLaunchAgent
 } from '../workers/launch/worker-launch-observation'
+import { federatedAttachmentFailureData } from '../legacy-remote/federation-start-receipt'
+import { remoteReadyReceipt } from './federated-worker-ready-receipt'
 
 export async function startFederatedWorker(args: FederatedWorkerStartRequest): Promise<unknown> {
   const { params, runtime, db, task, orchestrationMutation } = args
@@ -242,14 +244,13 @@ export async function startFederatedWorker(args: FederatedWorkerStartRequest): P
           runId,
           taskId: taskForRemote.id,
           dispatchId: started.dispatch.id,
-          state: 'ready',
-          stage: readyWorker.stage,
-          server: { environmentId: server.environmentId, name: server.name },
-          setup: remote.setup,
-          launch,
-          timeoutMs: budgets.readinessTimeoutMs,
-          effects: remote.effects ?? [],
-          residualResources: remote.residualResources ?? [],
+          ...remoteReadyReceipt(
+            remote,
+            readyWorker.stage,
+            { environmentId: server.environmentId, name: server.name },
+            launch,
+            budgets.readinessTimeoutMs
+          ),
           ...(childParent && 'warning' in childParent ? { warning: childParent.warning } : {})
         },
         reportsTurnStops
@@ -281,18 +282,19 @@ export async function startFederatedWorker(args: FederatedWorkerStartRequest): P
         setup: remote.setup,
         launch,
         effects: remote.effects,
-        residualResources: remote.residualResources
+        residualResources: remote.residualResources,
+        failure: remote.failure,
+        preflight: remote.preflight
       })
     }
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error)
     if (error instanceof OrchestrationError && isKnownRemoteStartFailure(error.code)) {
       const worker = db.failWorkerStart(started.dispatch.id, 'remote_attach', reason)
-      reportFailedWorkerStart(db, worker, (handle, type) =>
-        runtime.notifyMessageArrived(handle, type)
-      )
+      reportFailedWorkerStart(db, worker, runtime.notifyMessageArrived.bind(runtime))
       return federatedFailedReceipt(worker, { runId, taskId: taskForRemote.id }, server, {
-        launch: requestedLaunch
+        launch: requestedLaunch,
+        ...federatedAttachmentFailureData(error.data)
       })
     }
     const worker = db.markWorkerStartUnknown(started.dispatch.id, 'remote_attach', reason)

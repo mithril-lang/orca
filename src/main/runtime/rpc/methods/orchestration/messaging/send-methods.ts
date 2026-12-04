@@ -61,6 +61,7 @@ export const ORCHESTRATION_SEND_METHODS = [
         orchestrationCaller,
         orchestrationCompatibilityEvidence,
         orchestrationMutation,
+        admissionRunner,
         signal
       } = context
       const db = runtime.getOrchestrationDb()
@@ -206,7 +207,8 @@ export const ORCHESTRATION_SEND_METHODS = [
                     runtime,
                     orchestrationCompatibilityEvidence,
                     orchestrationCaller,
-                    orchestrationMutation
+                    orchestrationMutation,
+                    ...(admissionRunner ? { admissionRunner } : {})
                   },
                   db,
                   plan,

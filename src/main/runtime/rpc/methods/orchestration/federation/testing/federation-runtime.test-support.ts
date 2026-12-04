@@ -1,16 +1,46 @@
 import { vi } from 'vitest'
 import type { OrcaRuntimeService } from '../../../../../orca-runtime'
 import type { RuntimeTerminalShow } from '../../../../../../../shared/terminal/runtime/runtime-terminal-contracts'
+import { execFileSync } from 'node:child_process'
+import { promises as fs } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+
+export async function createFederationGitFixture(): Promise<{
+  root: string
+  repoPath: string
+  remotePath: string
+  cleanup: () => Promise<void>
+}> {
+  const root = await fs.mkdtemp(join(tmpdir(), 'orca-federation-preflight-'))
+  const remotePath = join(root, 'remote.git')
+  const repoPath = join(root, 'repo')
+  execFileSync('git', ['init', '--bare', '--quiet', remotePath])
+  execFileSync('git', ['init', '--quiet', repoPath])
+  execFileSync('git', ['symbolic-ref', 'HEAD', 'refs/heads/main'], { cwd: repoPath })
+  execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoPath })
+  execFileSync('git', ['config', 'user.name', 'Federation Test'], { cwd: repoPath })
+  execFileSync('git', ['commit', '--allow-empty', '--quiet', '-m', 'base'], { cwd: repoPath })
+  execFileSync('git', ['remote', 'add', 'origin', remotePath], { cwd: repoPath })
+  execFileSync('git', ['push', '--quiet', 'origin', 'HEAD:refs/heads/main'], { cwd: repoPath })
+  return {
+    root,
+    repoPath,
+    remotePath,
+    cleanup: () => fs.rm(root, { recursive: true, force: true })
+  }
+}
 
 export function configureFederationWorkerRuntime(
   runtime: OrcaRuntimeService,
-  handle = 'term_windows_worker'
+  handle = 'term_windows_worker',
+  repoPath = process.cwd()
 ): void {
   const terminal: RuntimeTerminalShow = {
     handle,
     ptyId: handle,
     worktreeId: 'repo::windows-worktree',
-    worktreePath: '/workspace/windows-worktree',
+    worktreePath: repoPath,
     branch: 'remote-worker',
     tabId: 'tab_worker',
     leafId: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
@@ -26,7 +56,7 @@ export function configureFederationWorkerRuntime(
   vi.spyOn(runtime, 'showRepo').mockResolvedValue({
     id: 'windows-repo',
     kind: 'git',
-    path: '/workspace/repo',
+    path: repoPath,
     displayName: 'Windows repo',
     badgeColor: 'blue',
     addedAt: 1
@@ -73,6 +103,30 @@ export function configureFederationWorkerRuntime(
     totalCount: 2,
     truncated: false
   })
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: preflight reads only the workspace id from this runtime fixture.
+  vi.spyOn(runtime, 'showManagedTerminalWorkspace').mockResolvedValue({
+    id: terminal.worktreeId
+  } as never)
+  vi.spyOn(runtime, 'showTerminalWorkspaceLaunchScope').mockResolvedValue({
+    id: terminal.worktreeId,
+    path: repoPath,
+    connectionId: null,
+    repo: {
+      id: 'windows-repo',
+      kind: 'git',
+      path: repoPath,
+      displayName: 'Windows repo',
+      badgeColor: 'blue',
+      addedAt: 1
+    },
+    folderWorkspace: null
+  })
+  // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: terminal creation reads only these stable fields in this fixture.
+  vi.spyOn(runtime, 'createTerminal').mockResolvedValue({
+    handle,
+    worktreeId: terminal.worktreeId,
+    title: 'Codex'
+  } as never)
   vi.spyOn(runtime, 'waitForTerminal').mockResolvedValue({
     handle,
     condition: 'tui-idle',

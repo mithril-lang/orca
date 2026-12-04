@@ -1,3 +1,7 @@
+import { mkdtempSync, rmSync } from 'node:fs'
+import { execFileSync } from 'node:child_process'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { RpcContext } from '../../../../core'
 import { createOrchestrationRpcHarness } from '../../rpc-test-harness'
@@ -14,6 +18,7 @@ describe('orchestration RPC methods', () => {
   let db: OrchestrationDb
   let runtime: OrcaRuntimeService
   let ctx: RpcContext
+  const fixturePaths: string[] = []
 
   function setup(withBoundRun = true): void {
     ;({ db, runtime, ctx } = h.setup(withBoundRun))
@@ -34,6 +39,9 @@ describe('orchestration RPC methods', () => {
 
   afterEach(() => {
     h.cleanup()
+    for (const path of fixturePaths.splice(0)) {
+      rmSync(path, { recursive: true, force: true })
+    }
   })
 
   async function call(name: string, params: Record<string, unknown>, context: RpcContext = ctx) {
@@ -42,6 +50,17 @@ describe('orchestration RPC methods', () => {
 
   describe('composed workers', () => {
     function mockCurrentWorkerStart(options?: { ready?: boolean }): void {
+      const root = mkdtempSync(join(tmpdir(), 'orca-worker-start-composition-'))
+      fixturePaths.push(root)
+      const repoPath = join(root, 'repo')
+      const remotePath = join(root, 'remote.git')
+      execFileSync('git', ['init', '--bare', '--quiet', remotePath])
+      execFileSync('git', ['init', '--quiet', repoPath])
+      execFileSync('git', ['config', 'user.email', 'test@example.com'], { cwd: repoPath })
+      execFileSync('git', ['config', 'user.name', 'Preflight Test'], { cwd: repoPath })
+      execFileSync('git', ['commit', '--allow-empty', '--quiet', '-m', 'base'], { cwd: repoPath })
+      execFileSync('git', ['remote', 'add', 'origin', remotePath], { cwd: repoPath })
+      execFileSync('git', ['push', '--quiet', 'origin', 'HEAD:refs/heads/main'], { cwd: repoPath })
       vi.mocked(runtime.getTerminalPaneKey).mockImplementation((handle) =>
         handle === 'term_coord'
           ? coordinatorPaneKey
@@ -53,6 +72,13 @@ describe('orchestration RPC methods', () => {
       vi.spyOn(runtime, 'showTerminal').mockImplementation(
         async (handle) => ({ handle, worktreeId: 'repo::worktree', status: 'running' }) as never
       )
+      vi.spyOn(runtime, 'showTerminalWorkspaceLaunchScope').mockResolvedValue({
+        id: 'repo::worktree',
+        path: repoPath,
+        connectionId: null,
+        repo: { id: 'repo', path: repoPath, displayName: 'Repo', badgeColor: '', addedAt: 0 },
+        folderWorkspace: null
+      })
       vi.spyOn(runtime, 'showManagedWorktree').mockResolvedValue({
         id: 'repo::worktree'
       } as never)
@@ -182,13 +208,56 @@ describe('orchestration RPC methods', () => {
           from: 'term_coord',
           agent: 'codex'
         })
-      ).rejects.toMatchObject({ code: 'admission_refused', data: { effectsApplied: false } })
+      ).rejects.toMatchObject({
+        code: 'admission_refused',
+        data: {
+          effectsApplied: false,
+          admission: { rule: 'capacity-full' },
+          failure: {
+            class: 'capacity_deferred',
+            reason: 'capacity_limit',
+            retryOwner: 'organizer'
+          }
+        }
+      })
       expect(db.listRuns().runs.filter((run) => run.legacy === 0)).toEqual([])
       expect(runtime.createTerminal).not.toHaveBeenCalled()
       expect(admissionMock).toHaveBeenCalledWith(
         expect.objectContaining({ bot: 'Platform Engineering', spawnsWorkers: true }),
         'enforce'
       )
+    })
+
+    it('keeps a non-capacity admission refusal out of the capacity retry owner', async () => {
+      setup(false)
+      mockCurrentWorkerStart()
+      admissionMock.mockResolvedValue({
+        exitCode: 3,
+        admitted: false,
+        enforcement: 'enforce',
+        decision: 'refuse',
+        rule: 'permission-denied',
+        stdoutTail: '',
+        stderrTail: '',
+        startedAt: 1,
+        completedAt: 2,
+        error: null
+      })
+
+      await expect(
+        call('orchestration.workerStart', {
+          spec: 'must not be capacity',
+          from: 'term_coord',
+          agent: 'codex'
+        })
+      ).rejects.toMatchObject({
+        code: 'admission_refused',
+        data: {
+          admission: { rule: 'permission-denied' },
+          failure: { class: 'unclassified', reason: 'unknown', retryOwner: null }
+        }
+      })
+      expect(runtime.createTerminal).not.toHaveBeenCalled()
     })
 
     it('creates no Run when an unbound coordinator start fails preflight', async () => {

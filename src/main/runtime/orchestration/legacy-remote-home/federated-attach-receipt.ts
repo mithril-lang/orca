@@ -1,4 +1,6 @@
 import type { OrchestrationWorkerLaunchReceipt } from '../../rpc/methods/orchestration/worker/start/launch/worker-launch-preferences'
+import type { WorkerStartFailure } from '../../rpc/methods/orchestration/worker/start/worker-start-failure-types'
+import type { WorkerStartPreflightEvidence } from '../../rpc/methods/orchestration/worker/start/preflight/worker-start-preflight'
 
 export type RemoteFederatedWorkerStartReceipt = {
   dispatchId: string
@@ -12,6 +14,8 @@ export type RemoteFederatedWorkerStartReceipt = {
   residualResources?: unknown[]
   failedStage?: string
   lastError?: string
+  failure?: WorkerStartFailure
+  preflight?: WorkerStartPreflightEvidence | null
 }
 
 export type ReadyRemoteFederatedWorkerStartReceipt = RemoteFederatedWorkerStartReceipt & {

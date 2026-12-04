@@ -109,7 +109,16 @@ function terminalBusyError(
   handle: string,
   claim: TerminalClaim
 ): OrchestrationError {
-  const data = { effectsApplied: false, dispatchId: claim.dispatchId, taskId: claim.taskId }
+  const data = {
+    effectsApplied: false,
+    dispatchId: claim.dispatchId,
+    taskId: claim.taskId,
+    failure: {
+      class: 'session_state_refused',
+      reason: 'terminal_busy',
+      retryOwner: 'same-worker'
+    }
+  }
   const busy = `Terminal ${handle} is busy: Dispatch ${claim.dispatchId}`
   if (claim.holder === 'remote_starting') {
     return new OrchestrationError(

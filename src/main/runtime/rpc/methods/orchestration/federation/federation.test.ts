@@ -13,7 +13,10 @@ import { attachmentHostCapabilities } from './testing/federation-peer-capabiliti
 import { RpcDispatcher } from '../../../dispatcher'
 import { ORCHESTRATION_METHODS } from '../orchestration'
 import { createFederationWorkerStartRequest as startRequest } from './testing/federation-request.test-support'
-import { configureFederationWorkerRuntime } from './testing/federation-runtime.test-support'
+import {
+  configureFederationWorkerRuntime,
+  createFederationGitFixture
+} from './testing/federation-runtime.test-support'
 import { syncFederationBarrier } from './testing/federation-sync-barrier.test-support'
 
 describe('orchestration federation', () => {
@@ -26,8 +29,10 @@ describe('orchestration federation', () => {
   let workerDispatcher: RpcDispatcher
   let workerCapabilities: string[]
   let workerPeerFingerprint: string
+  let gitFixture: Awaited<ReturnType<typeof createFederationGitFixture>>
 
-  beforeEach(() => {
+  beforeEach(async () => {
+    gitFixture = await createFederationGitFixture()
     homeDb = new OrchestrationDb(':memory:')
     workerDb = new OrchestrationDb(':memory:')
     databases.push(homeDb, workerDb)
@@ -79,14 +84,15 @@ describe('orchestration federation', () => {
     vi.spyOn(homeRuntime, 'getTerminalPaneKey').mockImplementation((handle) =>
       handle === 'term_coord' ? 'tab_coord:aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa' : null
     )
-    configureFederationWorkerRuntime(workerRuntime)
+    configureFederationWorkerRuntime(workerRuntime, 'term_windows_worker', gitFixture.repoPath)
   })
 
-  afterEach(() => {
+  afterEach(async () => {
     homeRuntime.stopOrchestrationFederationRelay()
     for (const db of databases.splice(0)) {
       db.close()
     }
+    await gitFixture.cleanup()
   })
 
   function createHomeTask() {
@@ -97,6 +103,48 @@ describe('orchestration federation', () => {
     })
     return homeDb.createTask({ spec: 'Audit Windows behavior', runId: run.id })
   }
+
+  it('resolves and preflights an exact remote worktree on the attachment host', async () => {
+    const task = createHomeTask()
+    const started = await homeDispatcher.dispatch(
+      startRequest(task.id, {
+        worktree: 'id:repo::windows-worktree',
+        repo: undefined,
+        name: undefined
+      })
+    )
+
+    expect(started).toMatchObject({
+      ok: true,
+      result: {
+        state: 'ready',
+        worktreeId: 'repo::windows-worktree',
+        preflight: {
+          status: 'passed',
+          workspacePath: gitFixture.repoPath
+        }
+      }
+    })
+    expect(workerRuntime.createManagedWorktree).not.toHaveBeenCalled()
+  })
+
+  it('preflights a remote new-top-level repo on the attachment host', async () => {
+    const task = createHomeTask()
+    const started = await homeDispatcher.dispatch(startRequest(task.id))
+
+    expect(started).toMatchObject({
+      ok: true,
+      result: {
+        state: 'ready',
+        preflight: {
+          status: 'passed',
+          repoPath: gitFixture.repoPath,
+          remoteRef: 'refs/heads/main'
+        }
+      }
+    })
+    expect(workerRuntime.createManagedWorktree).toHaveBeenCalledOnce()
+  })
 
   it('durably relays remote completion into the home Run and acknowledges it', async () => {
     const task = createHomeTask()

@@ -28,6 +28,7 @@ import { assertWorkerStartTaskSpecWithinPromptBudget } from '../../rpc/methods/o
 import { prepareFederatedAttachmentAuthority } from './federation-attachment-authority'
 import { resolveRpcWorkspaceCreatorProvenance } from '../../rpc/callers/workspace-creator-context'
 import { claimTerminalForRemoteAttach } from '../db/worker-dispatch/worker-terminal-claim'
+import { preflightWorkerStart } from '../../rpc/methods/orchestration/worker/start/preflight/worker-start-preflight'
 
 export const ORCHESTRATION_FEDERATION_ATTACH_METHODS = [
   defineOrchestrationMethod({
@@ -62,6 +63,11 @@ export const ORCHESTRATION_FEDERATION_ATTACH_METHODS = [
         )
       }
       const createsWorktree = params.worktree === 'new-top-level'
+      const preflight = await preflightWorkerStart({
+        runtime,
+        from: params.terminal ?? params.dispatchId,
+        params
+      })
       const { agent, launch } = await prepareFederationWorkerLaunchOnHost({
         params,
         createsWorktree,
@@ -261,6 +267,7 @@ export const ORCHESTRATION_FEDERATION_ATTACH_METHODS = [
           terminalHandle,
           setup,
           launch: launch.receipt,
+          preflight,
           effects,
           ...(prompt.prompt ? { prompt: prompt.prompt } : {}),
           residualResources: []
