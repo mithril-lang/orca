@@ -115,13 +115,6 @@ function capacityFact(error: OrchestrationError | null): FailureFact | null {
     return null
   }
   if (
-    error.code === 'admission_refused' &&
-    isRecord(error.data) &&
-    isRecord(error.data.admission)
-  ) {
-    return { class: 'capacity_deferred', reason: 'capacity_limit', retryOwner: 'organizer' }
-  }
-  if (
     error.code !== 'capacity_exhausted' ||
     !isRecord(error.data) ||
     !isRecord(error.data.capacity)

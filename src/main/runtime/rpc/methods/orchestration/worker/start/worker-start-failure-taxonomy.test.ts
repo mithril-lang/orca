@@ -64,6 +64,29 @@ describe('classifyWorkerStartFailure', () => {
     })
   })
 
+  it.each([
+    ['permission-denied', 'refuse'],
+    ['policy-tier', 'refuse'],
+    ['lease-unavailable', 'defer'],
+    ['object-not-found', 'refuse']
+  ] as const)('does not infer capacity from admission rule %s', (rule, decision) => {
+    const error = new OrchestrationError('admission_refused', 'refused', {
+      effectsApplied: false,
+      admission: {
+        admitted: false,
+        decision,
+        enforcement: 'enforce',
+        rule
+      },
+      preflight: { status: 'passed' }
+    })
+    expect(classifyWorkerStartFailure(error, 'terminal_create')).toMatchObject({
+      class: 'unclassified',
+      reason: 'unknown',
+      retryOwner: null
+    })
+  })
+
   it('classifies the bounded worktree deadline we saw from git', () => {
     expect(
       classifyWorkerStartFailure(new GitCommandTimeoutError(180_000), 'worktree_create')

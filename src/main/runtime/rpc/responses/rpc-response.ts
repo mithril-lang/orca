@@ -110,6 +110,7 @@ const STRUCTURED_RUNTIME_PASSTHROUGH_CODES: ReadonlySet<string> = new Set([
   'bot_reply_not_yours',
   // Its start failed before an agent ran, so there is no output to read.
   'worker_never_started',
+  'worker_start_preflight_failed',
   'worker_identity_changed',
   'cursor_invalid',
   'cursor_dispatch_mismatch',

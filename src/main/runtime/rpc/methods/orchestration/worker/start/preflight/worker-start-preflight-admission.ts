@@ -12,6 +12,21 @@ import { OrchestrationError } from '../../../../../../orchestration/orchestratio
 import type { OrcaRuntimeService } from '../../../../../../orca-runtime'
 import type { WorkerStartPreflightEvidence } from './worker-start-preflight'
 
+const CAPACITY_ADMISSION_RULES = new Set([
+  'capacity-full',
+  'capacity_exhausted',
+  'disk-full',
+  'disk_exhausted',
+  'memory-full',
+  'memory_exhausted',
+  'worker-limit',
+  'worker_limit',
+  'live-session-limit',
+  'live_session_limit',
+  'live-worktree-limit',
+  'live_worktree_limit'
+])
+
 type AdmissionRuntime = Pick<OrcaRuntimeService, 'showRepo' | 'showTerminalWorkspaceLaunchScope'>
 
 export async function admitWorkerStartPreflight(args: {
@@ -45,12 +60,24 @@ export async function admitWorkerStartPreflight(args: {
     if (!(error instanceof AdmissionRefusedError)) {
       throw error
     }
+    const capacityRule = isCapacityAdmissionRule(error.evidence.rule)
     throw new OrchestrationError('admission_refused', error.message, {
       effectsApplied: false,
       admission: error.evidence,
-      preflight: args.preflight
+      preflight: args.preflight,
+      failure: capacityRule
+        ? {
+            class: 'capacity_deferred',
+            reason: 'capacity_limit',
+            retryOwner: 'organizer'
+          }
+        : { class: 'unclassified', reason: 'unknown', retryOwner: null }
     })
   }
+}
+
+export function isCapacityAdmissionRule(rule: string | null): boolean {
+  return rule !== null && CAPACITY_ADMISSION_RULES.has(rule)
 }
 
 async function resolveWorkerAdmissionPaths(

@@ -208,13 +208,56 @@ describe('orchestration RPC methods', () => {
           from: 'term_coord',
           agent: 'codex'
         })
-      ).rejects.toMatchObject({ code: 'admission_refused', data: { effectsApplied: false } })
+      ).rejects.toMatchObject({
+        code: 'admission_refused',
+        data: {
+          effectsApplied: false,
+          admission: { rule: 'capacity-full' },
+          failure: {
+            class: 'capacity_deferred',
+            reason: 'capacity_limit',
+            retryOwner: 'organizer'
+          }
+        }
+      })
       expect(db.listRuns().runs.filter((run) => run.legacy === 0)).toEqual([])
       expect(runtime.createTerminal).not.toHaveBeenCalled()
       expect(admissionMock).toHaveBeenCalledWith(
         expect.objectContaining({ bot: 'Platform Engineering', spawnsWorkers: true }),
         'enforce'
       )
+    })
+
+    it('keeps a non-capacity admission refusal out of the capacity retry owner', async () => {
+      setup(false)
+      mockCurrentWorkerStart()
+      admissionMock.mockResolvedValue({
+        exitCode: 3,
+        admitted: false,
+        enforcement: 'enforce',
+        decision: 'refuse',
+        rule: 'permission-denied',
+        stdoutTail: '',
+        stderrTail: '',
+        startedAt: 1,
+        completedAt: 2,
+        error: null
+      })
+
+      await expect(
+        call('orchestration.workerStart', {
+          spec: 'must not be capacity',
+          from: 'term_coord',
+          agent: 'codex'
+        })
+      ).rejects.toMatchObject({
+        code: 'admission_refused',
+        data: {
+          admission: { rule: 'permission-denied' },
+          failure: { class: 'unclassified', reason: 'unknown', retryOwner: null }
+        }
+      })
+      expect(runtime.createTerminal).not.toHaveBeenCalled()
     })
 
     it('creates no Run when an unbound coordinator start fails preflight', async () => {

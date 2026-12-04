@@ -1,4 +1,6 @@
 import type { OrchestrationWorkerLaunchReceipt } from '../../rpc/methods/orchestration/worker/start/launch/worker-launch-preferences'
+import type { WorkerStartFailure } from '../../rpc/methods/orchestration/worker/start/worker-start-failure-types'
+import type { WorkerStartPreflightEvidence } from '../../rpc/methods/orchestration/worker/start/preflight/worker-start-preflight'
 
 export function isKnownRemoteStartFailure(code: string): boolean {
   return [
@@ -7,7 +9,8 @@ export function isKnownRemoteStartFailure(code: string): boolean {
     'worktree_not_found_on_server',
     'terminal_worktree_mismatch',
     'terminal_busy',
-    'capability_unsupported'
+    'capability_unsupported',
+    'worker_start_preflight_failed'
   ].includes(code)
 }
 
@@ -27,6 +30,8 @@ export function federatedFailedReceipt(
     setup?: { state: string }
     effects?: unknown[]
     residualResources?: unknown[]
+    failure?: WorkerStartFailure
+    preflight?: WorkerStartPreflightEvidence | null
   }
 ): unknown {
   return {
@@ -37,6 +42,8 @@ export function federatedFailedReceipt(
     server: { environmentId: server.environmentId, name: server.name },
     failedStage: worker.stage,
     lastError: worker.last_error,
+    ...(outcome.failure ? { failure: outcome.failure } : {}),
+    ...(outcome.preflight ? { preflight: outcome.preflight } : {}),
     ...outcome,
     effects: outcome.effects ?? [],
     residualResources: outcome.residualResources ?? []

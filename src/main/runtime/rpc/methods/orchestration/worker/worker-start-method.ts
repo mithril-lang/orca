@@ -77,24 +77,6 @@ export async function startWorker(
   const { params, followUp, coordinator, bindRun, helperCreator, taskDeps, existingTask, withRun } =
     prepared
   const db = runtime.getOrchestrationDb()
-  const preflight = await preflightWorkerStart({
-    runtime,
-    coordinatorWorkspaceId:
-      orchestrationCaller && 'workspaceId' in orchestrationCaller
-        ? orchestrationCaller.workspaceId
-        : undefined,
-    caller: orchestrationCaller,
-    from: params.from,
-    params
-  })
-  const admission = await admitWorkerStartPreflight({
-    runtime,
-    params,
-    caller:
-      orchestrationCaller && 'workspaceId' in orchestrationCaller ? orchestrationCaller : null,
-    admissionRunner: ctx.admissionRunner,
-    preflight
-  })
   const mode = decideWorkerStartMode({
     params,
     settings: readWorkerStartModeSettings(runtime)
@@ -114,10 +96,26 @@ export async function startWorker(
     await stopHelperAfterStart(runtime, receipt, orchestrationMutation)
     const evaluated =
       receipt && typeof receipt === 'object' ? withRun({ ...receipt, mode }) : receipt
-    return evaluated && typeof evaluated === 'object'
-      ? { ...evaluated, preflight, admission }
-      : evaluated
+    return evaluated
   }
+  const preflight = await preflightWorkerStart({
+    runtime,
+    coordinatorWorkspaceId:
+      orchestrationCaller && 'workspaceId' in orchestrationCaller
+        ? orchestrationCaller.workspaceId
+        : undefined,
+    caller: orchestrationCaller,
+    from: params.from,
+    params
+  })
+  const admission = await admitWorkerStartPreflight({
+    runtime,
+    params,
+    caller:
+      orchestrationCaller && 'workspaceId' in orchestrationCaller ? orchestrationCaller : null,
+    admissionRunner: ctx.admissionRunner,
+    preflight
+  })
   const start = async (queued: boolean, counted: () => void): Promise<unknown> => {
     // The queued receipt already answered this request ID; the later start is a new mutation.
     const mutation = queued ? undefined : orchestrationMutation
