@@ -21,6 +21,7 @@ export type CodexOpenedThread = {
   threadId: string
   reportedPermissionMode?: string | null
   supersededThreadId?: string
+  forkedFromThreadId?: string
   thread?: Record<string, unknown>
   historyMode?: 'legacy' | 'paginated'
   model?: string
@@ -74,6 +75,7 @@ export async function openCodexThread(
   launch: {
     cwd: string
     resumeThreadId: string | null
+    forkIfLoaded?: boolean
     supersedeIfUnsaved?: boolean
     permissionPolicy?: CodexStructuredPermissionPolicy
     /** Avoid a duplicate base prompt caused by switching models on the first turn. */
@@ -110,10 +112,28 @@ export async function openCodexThread(
       { timeoutMs }
     )
   }
+  const forkThread = (): Promise<unknown> => {
+    throwIfSignalAborted(signal)
+    return connection.request(
+      'thread/fork',
+      {
+        threadId: resumeThreadId,
+        ...threadSettings,
+        // A forked thread inherits the saved conversation and gets the requested policy.
+        ...(launch.model ? { model: launch.model } : {}),
+        ...(launch.developerInstructions
+          ? { developerInstructions: launch.developerInstructions }
+          : {})
+      },
+      { timeoutMs }
+    )
+  }
   let supersededThreadId: string | undefined
   let opened: unknown
   if (!resumeThreadId) {
     opened = await startThread()
+  } else if (launch.forkIfLoaded) {
+    opened = await forkThread()
   } else {
     // Omitting model preserves the resumed thread's model, provider and effort.
     const resumeParams = {
@@ -204,6 +224,7 @@ export async function openCodexThread(
     threadId,
     reportedPermissionMode: reportedCodexPermissionMode(result),
     ...(supersededThreadId === undefined ? {} : { supersededThreadId }),
+    ...(launch.forkIfLoaded && resumeThreadId ? { forkedFromThreadId: resumeThreadId } : {}),
     thread,
     ...(thread.historyMode === 'legacy' || thread.historyMode === 'paginated'
       ? { historyMode: thread.historyMode }

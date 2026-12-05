@@ -40,6 +40,8 @@ export type CodexStructuredLaunch = CodexBotLaunchOptions & {
   cwd: string
   codexHome: string | null
   resumeThreadId: string | null
+  /** A scoped WriteScope must apply to a saved conversation: fork, never mutate the old thread. */
+  forkIfLoaded?: boolean
   /** Replace an unsaved thread created by this session; never supersede a proven resume. */
   supersedeIfUnsaved?: boolean
   permissionPolicy?: CodexStructuredPermissionPolicy

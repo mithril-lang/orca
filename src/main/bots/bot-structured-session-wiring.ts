@@ -38,6 +38,7 @@ import {
 } from '../native-chat/native-chat-skill-roots'
 import type { Repo } from '../../shared/repository/repo-types'
 import type { AgentSessionRecord } from '../../shared/agent-session/lifecycle/agent-session-record'
+import { codexSessionWriteScope } from './codex-session-write-scope'
 
 /** The agents that reload a watched skills folder mid-chat (checked on Claude 2.1.319, Codex 0.163). */
 const LIVE_SKILLS_PROVIDERS = new Set(['claude', 'codex'])
@@ -85,6 +86,7 @@ export function botStructuredSessionWiring(deps: {
     | 'prepareSessionLaunch'
     | 'turnContext'
     | 'readOnlySession'
+    | 'resolveSessionCodexWriteScope'
     | 'quietTurnEnd'
     | 'isBotHome'
   >
@@ -232,6 +234,13 @@ export function botStructuredSessionWiring(deps: {
     prepareSessionLinkedSkills: async (record) => {
       const bot = botOfRecord(record)
       return bot ? syncLinkedSkills(bot) : NO_LINKED_SKILLS
+    },
+    resolveSessionCodexWriteScope: async (record, launchDirectory) => {
+      const bot = botOfRecord(record)
+      if (!bot || bot.agent !== 'codex') {
+        return null
+      }
+      return await codexSessionWriteScope(bot, launchDirectory, record.sessionId)
     },
     resolveSessionLinkedSkills: async (record) => {
       const bot = botOfRecord(record)

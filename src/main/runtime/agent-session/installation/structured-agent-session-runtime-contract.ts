@@ -1,4 +1,5 @@
 import type { ReadOnlySessionMode } from '../../../bots/bot-look-around-policy'
+import type { CodexSessionWriteScope } from '../../../bots/codex-session-write-scope'
 import type { SessionMcpTools } from '../../../mcp-servers/session-mcp-tools'
 import type { StructuredAgentSessionHostDeps } from '../../../native-chat/agent-session-wire/host/structured-agent-session-host-types'
 import type { AgentSessionAccountKind } from '../../../../shared/agent-session/failures/agent-session-availability'
@@ -80,6 +81,11 @@ export type StructuredAgentSessionRuntimeDeps = StructuredAgentSessionTransportO
   ) => Promise<string | null>
   /** See `StructuredAgentLaunchSources.readOnlySession`. */
   readOnlySession?: (sessionId: string) => ReadOnlySessionMode | null
+  /** Per-session Codex WriteScope; null leaves the configured sandbox unchanged. */
+  resolveSessionCodexWriteScope?: (
+    record: AgentSessionRecord,
+    launchDirectory: string
+  ) => Promise<CodexSessionWriteScope | null>
   /** See `StructuredAgentLaunchSources.prepareLaunch`. */
   prepareSessionLaunch?: (record: AgentSessionRecord, launchDirectory: string) => Promise<void>
   /** See `StructuredAgentLaunchSources.resolveToolServers`. */
