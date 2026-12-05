@@ -10,6 +10,35 @@ import {
   type WorktreeProvisionTerminalOptions
 } from './runtime-worktree-terminal-provisioning'
 
+it('starts setup in the newly created worktree root', async () => {
+  const created: WorktreeProvisionTerminalOptions[] = []
+  await provisionWorktreeTerminals(
+    {
+      canSpawn: () => true,
+      createTerminal: async (_selector, options) => {
+        created.push(options)
+        // oxlint-disable-next-line typescript/consistent-type-assertions -- SAFETY: provisioning reads only the handle.
+        return { handle: 'term_setup' } as never
+      },
+      setTabTitle: async () => {},
+      setTabColor: async () => {},
+      getPtyId: () => undefined,
+      recordSetupCompletionToken: () => {}
+    },
+    {
+      worktreeSelector: 'id:wt',
+      worktreeId: 'wt',
+      worktreePath: '/tmp/worktree-a',
+      setup: { runnerScriptPath: '/tmp/worktree-a/setup.sh', envVars: {} },
+      hasStartupTerminal: false,
+      setupCommandPlatform: 'posix',
+      setupOnly: true
+    }
+  )
+
+  expect(created[0]?.cwd).toBe('/tmp/worktree-a')
+})
+
 // A terminal worker on a wait-for-setup repo runs setup through the sequenced wrapper; the runtime
 // must still see that setup end, or stopping the worker reads it as finished and closes it mid-run.
 it.skipIf(process.platform === 'win32')(

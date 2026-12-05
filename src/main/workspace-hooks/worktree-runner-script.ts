@@ -130,9 +130,17 @@ async function createWorktreeRunnerScript(args: {
   }
 
   if (runnerShell.family === 'cmd') {
-    await writeFile(runnerFsPath, buildWindowsRunnerScript(script), 'utf-8')
+    await writeFile(
+      runnerFsPath,
+      buildWindowsRunnerScript(script, worktreePath, !isFolderRepo(repo)),
+      'utf-8'
+    )
   } else {
-    await writeFile(runnerFsPath, buildPosixRunnerScript(script), 'utf-8')
+    await writeFile(
+      runnerFsPath,
+      buildPosixRunnerScript(script, worktreePath, !isFolderRepo(repo)),
+      'utf-8'
+    )
     if (!nativeWindowsWorktree) {
       await chmod(runnerFsPath, 0o755)
     }

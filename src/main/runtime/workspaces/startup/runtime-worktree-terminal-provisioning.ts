@@ -262,7 +262,7 @@ export async function provisionWorktreeTerminals(
         )
       const env = { ...args.setup.envVars, ...observed?.env }
       const setupTerminal = await host.createTerminal(args.worktreeSelector, {
-        ...(args.setup.cwd ? { cwd: args.setup.cwd } : {}),
+        cwd: args.setup.cwd ?? args.worktreePath,
         title: host.getSetupTerminalTitle?.() ?? 'Setup',
         command,
         env,
