@@ -32,12 +32,17 @@ export function buildWindowsRunnerScript(
           ? [
               'for /f "delims=" %%G in (\'git rev-parse --show-toplevel\') do set "ORCA_SETUP_TOPLEVEL=%%G"',
               'if not defined ORCA_SETUP_TOPLEVEL exit /b 1',
-              'if /I not "%ORCA_SETUP_TOPLEVEL%"=="%CD%" (',
-              '  echo Orca setup: git toplevel %ORCA_SETUP_TOPLEVEL% does not match worktree root %CD%. 1>&2',
+              'pushd "%ORCA_SETUP_TOPLEVEL%"',
+              'if errorlevel 1 exit /b %errorlevel%',
+              'set "ORCA_SETUP_EXPECTED_ROOT=%CD%"',
+              'popd',
+              'if /I not "%ORCA_SETUP_EXPECTED_ROOT%"=="%CD%" (',
+              '  echo Orca setup: git toplevel %ORCA_SETUP_EXPECTED_ROOT% does not match worktree root %CD%. 1>&2',
               '  exit /b 1',
               ')',
               // Keep the guard from leaking its comparison variable into another script line.
-              'set "ORCA_SETUP_TOPLEVEL="'
+              'set "ORCA_SETUP_TOPLEVEL="',
+              'set "ORCA_SETUP_EXPECTED_ROOT="'
             ]
           : [])
       ].join('\r\n')
