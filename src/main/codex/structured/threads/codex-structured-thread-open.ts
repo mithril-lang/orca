@@ -207,7 +207,12 @@ export async function openCodexThread(
   if (!threadId) {
     throw new Error('codex app-server did not name the thread it opened')
   }
-  if (supersededThreadId === undefined && resumeThreadId && threadId !== resumeThreadId) {
+  if (supersededThreadId === undefined && launch.forkIfLoaded && resumeThreadId) {
+    // A fork continues the saved conversation under a new thread; an unchanged id is a resume.
+    if (threadId === resumeThreadId) {
+      throw new Error(`codex app-server did not fork saved thread ${resumeThreadId}`)
+    }
+  } else if (supersededThreadId === undefined && resumeThreadId && threadId !== resumeThreadId) {
     throw new Error(`codex app-server resumed ${threadId} instead of ${resumeThreadId}`)
   }
   const result = opened as Record<string, unknown>

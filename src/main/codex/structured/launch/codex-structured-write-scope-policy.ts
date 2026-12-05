@@ -40,9 +40,18 @@ export function codexWriteScopeTurnSandbox(
 
 export function codexWriteScopePermissions(
   launch: CodexStructuredLaunch
-): Pick<NonNullable<CodexSession['permissions']>, 'writeScopeSandbox'> {
+): Pick<NonNullable<CodexSession['permissions']>, 'writeScopeMode' | 'writeScopeSandbox'> {
   const writeScopeSandbox = codexWriteScopeTurnSandbox(launch)
-  return writeScopeSandbox ? { writeScopeSandbox } : {}
+  const writeScopeMode =
+    launch.permissionPolicy?.sandbox === 'workspace-write'
+      ? ('enforce' as const)
+      : launch.permissionPolicy?.sandbox === 'danger-full-access'
+        ? ('observe' as const)
+        : undefined
+  return {
+    ...(writeScopeMode ? { writeScopeMode } : {}),
+    ...(writeScopeSandbox ? { writeScopeSandbox } : {})
+  }
 }
 
 export function codexWriteScopePermissionState(

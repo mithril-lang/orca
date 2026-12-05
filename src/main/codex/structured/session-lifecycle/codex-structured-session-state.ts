@@ -168,6 +168,8 @@ export type CodexSession = Pick<CodexBotLaunchOptions, 'readOnly'> & {
     acquiredSandbox?: CodexSandboxPolicy
     /** Codex applies this per-thread policy to every turn while the WriteScope remains intact. */
     writeScopeSandbox?: CodexSandboxPolicy
+    /** Observe keeps its audit hook with Full access; enforce also applies scoped OS roots. */
+    writeScopeMode?: 'observe' | 'enforce'
     launchSandboxIntact: boolean
     cwd: string
     visualsFolder?: string
