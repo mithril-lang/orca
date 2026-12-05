@@ -80,6 +80,11 @@ export type StructuredAgentSessionRuntimeDeps = StructuredAgentSessionTransportO
   ) => Promise<string | null>
   /** See `StructuredAgentLaunchSources.readOnlySession`. */
   readOnlySession?: (sessionId: string) => ReadOnlySessionMode | null
+  /** Per-session write roots; null leaves the agent's configured sandbox unchanged. */
+  resolveSessionWritableRoots?: (
+    record: AgentSessionRecord,
+    launchDirectory: string
+  ) => Promise<string[] | null>
   /** See `StructuredAgentLaunchSources.prepareLaunch`. */
   prepareSessionLaunch?: (record: AgentSessionRecord, launchDirectory: string) => Promise<void>
   /** See `StructuredAgentLaunchSources.resolveToolServers`. */

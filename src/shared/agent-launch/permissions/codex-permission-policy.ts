@@ -12,6 +12,10 @@ export type CodexStructuredPermissionPolicy =
       approvalsReviewer: CodexApprovalsReviewer
     }
   | {
+      approvalPolicy: 'never'
+      sandbox: 'workspace-write'
+    }
+  | {
       approvalPolicy: 'on-request'
       sandbox: 'read-only'
       approvalsReviewer: CodexApprovalsReviewer

@@ -66,6 +66,23 @@ export type CodexStructuredLaunchPartDeps = {
   sharedServers?: () => boolean
 }
 
+const CODEX_WRITABLE_ROOTS_KEY = 'sandbox_workspace_write.writable_roots'
+const CODEX_EXCLUDE_SLASH_TMP_KEY = 'sandbox_workspace_write.exclude_slash_tmp'
+const CODEX_EXCLUDE_TMPDIR_KEY = 'sandbox_workspace_write.exclude_tmpdir_env_var'
+
+/** A bot's WriteScope is complete: Codex's implicit temp roots would silently widen it. */
+export function codexWriteScopeThreadConfig(
+  base: Record<string, unknown> | null,
+  writableRoots: readonly string[]
+): Record<string, unknown> {
+  return {
+    ...base,
+    [CODEX_WRITABLE_ROOTS_KEY]: [...writableRoots],
+    [CODEX_EXCLUDE_SLASH_TMP_KEY]: true,
+    [CODEX_EXCLUDE_TMPDIR_KEY]: true
+  }
+}
+
 export type CodexStructuredInvocationDeps = Pick<
   CodexStructuredLaunchPartDeps,
   'resolveCommand'
@@ -179,6 +196,7 @@ export function codexStructuredLaunchPart(
     const developerInstructions = await basis.instructions(
       linkedSkillsSection(linkedSkills.projects, [])
     )
+    const writableRoots = await basis.writableRoots()
     const codexHome = accountHome.path || environment?.CODEX_HOME || getSystemCodexHomePath()
     // Codex merges a same-named server from Orca into one of its own, so that one runs alone.
     // Its tools may take the daemon's front unless the run is kept on a shared server, which has
@@ -199,7 +217,7 @@ export function codexStructuredLaunchPart(
     if (offered.front !== null && !tools.usesRelay) {
       pinProviderRelayFront(record.sessionId, null)
     }
-    const threadConfig = basis.readOnly
+    const baseThreadConfig = basis.readOnly
       ? codexReadOnlyThreadConfig(basis.readOnly)
       : tools.servers.length > 0
         ? await import('../../../bots/bot-tools-codex').then(
@@ -207,6 +225,9 @@ export function codexStructuredLaunchPart(
               codexBotToolsThreadConfig(tools, await readCodexStdioToolNames(codexHome))
           )
         : null
+    const threadConfig = writableRoots?.length
+      ? codexWriteScopeThreadConfig(baseThreadConfig, writableRoots)
+      : baseThreadConfig
     // Codex saves a thread at its first turn; one that exchanged a turn lost its history, not nothing.
     // Turns written since this thread's creation fence ran on it, even before Codex echoed the send.
     const supersedeIfUnsaved =
@@ -237,6 +258,14 @@ export function codexStructuredLaunchPart(
           : { permissionPolicy: codexStructuredPermissionPolicy(basis.permissionMode ?? 'ask') }),
         ...(model ? { model } : {}),
         ...(developerInstructions ? { developerInstructions } : {}),
+        ...(writableRoots && writableRoots.length > 0
+          ? {
+              permissionPolicy: {
+                approvalPolicy: 'never' as const,
+                sandbox: 'workspace-write' as const
+              }
+            }
+          : {}),
         ...(visuals ? { visuals } : {}),
         // Refused even empty: a project linked later must then reach it as a list with paths.
         ...(linkedSkills.root
