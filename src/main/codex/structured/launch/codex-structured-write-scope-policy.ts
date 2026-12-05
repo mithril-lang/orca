@@ -8,6 +8,7 @@ import type {
 type CodexWriteScopeLaunch = {
   permissionPolicy?: { sandbox: string }
   threadConfig?: Record<string, unknown>
+  writeScopeMode?: 'observe' | 'enforce'
 }
 
 const WRITABLE_ROOTS_KEY = 'sandbox_workspace_write.writable_roots'
@@ -33,7 +34,7 @@ export function codexWriteScopeSandbox(
 export function codexWriteScopeTurnSandbox(
   launch: CodexWriteScopeLaunch
 ): CodexSandboxPolicy | undefined {
-  return launch.permissionPolicy?.sandbox === 'workspace-write'
+  return launch.writeScopeMode === 'enforce'
     ? codexWriteScopeSandbox(launch.threadConfig)
     : undefined
 }
@@ -42,12 +43,7 @@ export function codexWriteScopePermissions(
   launch: CodexStructuredLaunch
 ): Pick<NonNullable<CodexSession['permissions']>, 'writeScopeMode' | 'writeScopeSandbox'> {
   const writeScopeSandbox = codexWriteScopeTurnSandbox(launch)
-  const writeScopeMode =
-    launch.permissionPolicy?.sandbox === 'workspace-write'
-      ? ('enforce' as const)
-      : launch.permissionPolicy?.sandbox === 'danger-full-access'
-        ? ('observe' as const)
-        : undefined
+  const writeScopeMode = launch.writeScopeMode
   return {
     ...(writeScopeMode ? { writeScopeMode } : {}),
     ...(writeScopeSandbox ? { writeScopeSandbox } : {})

@@ -297,6 +297,7 @@ export function codexStructuredLaunchPart(
         ...(developerInstructions ? { developerInstructions } : {}),
         ...(writeScope
           ? {
+              writeScopeMode: writeScope.mode,
               permissionPolicy: {
                 approvalPolicy: 'never' as const,
                 sandbox:

@@ -141,6 +141,7 @@ describe('codexTurnPermission', () => {
       cwd: '/workspace',
       codexHome: null,
       resumeThreadId: null,
+      writeScopeMode: 'enforce' as const,
       permissionPolicy: { approvalPolicy: 'never' as const, sandbox: 'workspace-write' as const },
       threadConfig: {
         'sandbox_workspace_write.writable_roots': ['/workspace']
@@ -166,6 +167,7 @@ describe('codexTurnPermission', () => {
       cwd: '/workspace',
       codexHome: null,
       resumeThreadId: null,
+      writeScopeMode: 'observe' as const,
       permissionPolicy: {
         approvalPolicy: 'never' as const,
         sandbox: 'danger-full-access' as const
@@ -185,5 +187,64 @@ describe('codexTurnPermission', () => {
     expect(permissions.writeScopeMode).toBe('observe')
     expect(permissions.writeScopeSandbox).toBeUndefined()
     expect(policy.sandboxPolicy).toEqual({ type: 'dangerFullAccess' })
+  })
+
+  it('keeps ordinary Auto permission state when the launch has no WriteScope', () => {
+    const launch = {
+      command: 'codex',
+      args: ['app-server'],
+      cwd: '/workspace',
+      codexHome: null,
+      resumeThreadId: null,
+      permissionPolicy: {
+        approvalPolicy: 'on-request' as const,
+        sandbox: 'workspace-write' as const,
+        approvalsReviewer: 'auto_review' as const
+      },
+      threadConfig: { 'mcp_servers.docs.command': 'docs-mcp' }
+    }
+    const permissions = codexWriteScopePermissionState(launch, 'auto', {
+      sandbox: writeScopeSandbox
+    })
+
+    expect(permissions).not.toHaveProperty('writeScopeMode')
+    expect(permissions).not.toHaveProperty('writeScopeSandbox')
+    expect(
+      codexTurnPermission({ connection: { request: async () => ({}) }, permissions }, 'ask')
+    ).toEqual({
+      approvalPolicy: 'on-request',
+      approvalsReviewer: 'user',
+      sandboxPolicy: { type: 'readOnly' }
+    })
+    expect(
+      codexTurnPermission({ connection: { request: async () => ({}) }, permissions }, 'full-access')
+    ).toEqual({ approvalPolicy: 'never', sandboxPolicy: { type: 'dangerFullAccess' } })
+  })
+
+  it('keeps ordinary Full access permission recovery when the launch has no WriteScope', () => {
+    const launch = {
+      command: 'codex',
+      args: ['app-server'],
+      cwd: '/workspace',
+      codexHome: null,
+      resumeThreadId: null,
+      permissionPolicy: {
+        approvalPolicy: 'never' as const,
+        sandbox: 'danger-full-access' as const
+      }
+    }
+    const permissions = codexWriteScopePermissionState(launch, 'full-access', {
+      sandbox: { type: 'dangerFullAccess' }
+    })
+
+    expect(permissions).not.toHaveProperty('writeScopeMode')
+    expect(permissions).not.toHaveProperty('writeScopeSandbox')
+    expect(
+      codexTurnPermission({ connection: { request: async () => ({}) }, permissions }, 'ask')
+    ).toEqual({
+      approvalPolicy: 'on-request',
+      approvalsReviewer: 'user',
+      sandboxPolicy: { type: 'readOnly' }
+    })
   })
 })
