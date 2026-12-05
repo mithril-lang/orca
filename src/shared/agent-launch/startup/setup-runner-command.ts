@@ -7,6 +7,7 @@ import {
   buildWindowsCmdRunnerDelayedLaunchCommand,
   windowsRunnerPathNeedsCmdGuard
 } from '../../shell/launch/windows-cmd-runner-delayed-launch'
+import { parseWslUncPath, toLinuxPath } from '../../file-access/wsl-paths'
 
 export type SetupRunnerCommandPlatform = 'windows' | 'posix'
 export type SetupRunnerShellFamily = 'posix' | 'cmd'
@@ -125,6 +126,18 @@ export function nativeWindowsPathToPosixShellPath(value: string): string {
     return `/${driveMatch[1].toLowerCase()}/${driveMatch[2].replace(/\\/g, '/')}`
   }
   return value.replace(/\\/g, '/')
+}
+
+export function resolvePosixRunnerWorktreePath(
+  worktreePath: string,
+  options: { wslWorktree: boolean; nativeWindowsWorktree: boolean }
+): string {
+  if (options.wslWorktree) {
+    return parseWslUncPath(worktreePath)?.linuxPath ?? toLinuxPath(worktreePath)
+  }
+  return options.nativeWindowsWorktree
+    ? nativeWindowsPathToPosixShellPath(worktreePath)
+    : worktreePath
 }
 
 function nativeWindowsPathToWslShellPath(value: string): string {
