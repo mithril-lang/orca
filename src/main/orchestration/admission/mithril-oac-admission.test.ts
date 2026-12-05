@@ -27,7 +27,9 @@ async function fixture(source: string) {
 describe('Mithril ontology admission', () => {
   it('reads the pretty-printed admit verdict without treating earlier logs as the verdict', () => {
     expect(
-      parseAdmissionOutput('admission: checking\n{\n  "decision": "admit",\n  "rule": "capacity-ok"\n}\n')
+      parseAdmissionOutput(
+        'admission: checking\n{\n  "decision": "admit",\n  "rule": "capacity-ok"\n}\n'
+      )
     ).toEqual({ decision: 'admit', rule: 'capacity-ok' })
   })
 
@@ -55,7 +57,7 @@ describe('Mithril ontology admission', () => {
     await writeFile(
       cli,
       [
-        "const args = process.argv.slice(2)",
+        'const args = process.argv.slice(2)',
         "process.stdout.write(JSON.stringify({ decision: args[0] === 'act' && args[1] === 'admit-precheck' ? 'admit' : 'refuse', rule: args.join(' ') }))"
       ].join('\n')
     )

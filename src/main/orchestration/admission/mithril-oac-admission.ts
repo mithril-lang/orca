@@ -1,4 +1,6 @@
 import { runProcess } from '@orca/process-host'
+import { z } from 'zod'
+import { lazyZodSchema } from '../../../shared/schema/lazy-zod-schema'
 import type {
   AdmissionEnforcement,
   AdmissionEvidence
@@ -116,6 +118,9 @@ export function createMithrilOacAdmissionRunner(
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS
   return async (request, enforcement) => {
     const startedAt = Date.now()
+    if (enforcement === 'off') {
+      return skippedAdmission(startedAt)
+    }
     const args = [
       ...invocation.args,
       'act',
@@ -155,6 +160,10 @@ export function createMithrilOacAdmissionRunner(
   }
 }
 
+const AdmissionVerdict = lazyZodSchema(() =>
+  z.object({ decision: z.unknown().optional(), rule: z.unknown().optional() })
+)
+
 /** `mithril-oac` pretty-prints one JSON object, read across arbitrary preceding/log lines. */
 export function parseAdmissionOutput(stdout: string): {
   decision?: unknown
@@ -164,15 +173,31 @@ export function parseAdmissionOutput(stdout: string): {
   const starts = lines.flatMap((line, index) => (/^\s*\{/u.test(line) ? [index] : []))
   for (const start of starts.toReversed()) {
     try {
-      const parsed = JSON.parse(lines.slice(start).join('\n')) as unknown
-      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
-        return parsed as { decision?: unknown; rule?: unknown }
+      const parsed: unknown = JSON.parse(lines.slice(start).join('\n'))
+      const verdict = AdmissionVerdict.safeParse(parsed)
+      if (verdict.success) {
+        return verdict.data
       }
     } catch {
       // Earlier log output is expected; no line is promised to be JSON.
     }
   }
   return null
+}
+
+function skippedAdmission(at: number): AdmissionEvidence {
+  return {
+    exitCode: null,
+    admitted: false,
+    enforcement: 'off',
+    decision: 'unavailable',
+    rule: null,
+    stdoutTail: '',
+    stderrTail: '',
+    startedAt: at,
+    completedAt: at,
+    error: null
+  }
 }
 
 export const mithrilOacAdmissionRunner: AdmissionRunner = createMithrilOacAdmissionRunner()

@@ -1,6 +1,9 @@
 // `orca bot create`: creates a bot; with --offer it shows the owner a card instead, which creates
 // nothing until they press Create bot.
+import * as z from 'zod'
 import { readInjectedAgentSessionId } from '../../shared/agent-session/lifecycle/launch/agent-session-caller-env'
+import { BOT_AGENTS, isBotAgent, type BotAgent } from '../../shared/bot-types'
+import { BOTS_CREATE_OFFER_AGENT_RUNTIME_CAPABILITY } from '../../shared/bot-runtime-capabilities'
 import { BOT_TEMPLATES, botTemplate } from '../../shared/bots/bot-templates'
 import type { HandedWorkspace } from '../../shared/bots/bot-made-for-workspaces'
 import type {
@@ -60,6 +63,47 @@ async function worktreesOf(client: RuntimeClient, selectors: string[]): Promise<
   return found
 }
 
+const OfferHostStatus = z.object({ capabilities: z.array(z.string()).optional() })
+
+function agentFlag(value: string | undefined): BotAgent | undefined {
+  if (value !== undefined && !isBotAgent(value)) {
+    throw new RuntimeClientError('invalid_argument', `--agent is one of: ${BOT_AGENTS.join(', ')}`)
+  }
+  return value
+}
+
+/** bots.createOffer; with an agent, only to a host that keeps it on the card, since an older one drops
+ *  it and the card would make the bot on the caller's own agent. */
+function createOffer(client: RuntimeClient, params: Record<string, unknown>, agent?: BotAgent) {
+  if (!agent) {
+    return callBots<{ offered: boolean; message: string }>(client, 'bots.createOffer', params)
+  }
+  return client.call<{ offered: boolean; message: string }>(
+    'bots.createOffer',
+    { ...params, agent },
+    {
+      requestSelection: {
+        paramsForStatus: (raw) => {
+          const status = OfferHostStatus.safeParse(raw)
+          if (!status.success) {
+            throw new RuntimeClientError(
+              'invalid_runtime_response',
+              'The Orca host returned an invalid status response.'
+            )
+          }
+          if (!status.data.capabilities?.includes(BOTS_CREATE_OFFER_AGENT_RUNTIME_CAPABILITY)) {
+            throw new RuntimeClientError(
+              'incompatible_runtime',
+              'This Orca can’t put an agent on a card yet. Update Orca, or leave out --agent.'
+            )
+          }
+          return { ...params, agent }
+        }
+      }
+    }
+  )
+}
+
 /** What `bot create` was told the bot is for, with the template filling what the flags leave out. */
 async function proposal({ flags, client }: Parameters<CommandHandler>[0]) {
   const templateId = getOptionalStringFlag(flags, 'template')
@@ -104,23 +148,24 @@ async function offer(context: Parameters<CommandHandler>[0]): Promise<void> {
       '--offer needs --purpose: what the bot is for, in one sentence.'
     )
   }
-  const result = await callBots<{ offered: boolean; message: string }>(
+  const agent = agentFlag(getOptionalStringFlag(context.flags, 'agent'))
+  const result = await createOffer(
     context.client,
-    'bots.createOffer',
     {
       callerSessionId,
       name,
       purpose,
       ...fields,
       ...(worktrees.length ? { worktrees } : {})
-    }
+    },
+    agent
   )
   printResult(result, context.json, (value) => value.message)
 }
 
 async function create(context: Parameters<CommandHandler>[0]): Promise<void> {
   const { name, purpose, fields, worktrees } = await proposal(context)
-  const agent = getOptionalStringFlag(context.flags, 'agent')
+  const agent = agentFlag(getOptionalStringFlag(context.flags, 'agent'))
   const result = await callBots<{ bot: { id: string; name: string } }>(
     context.client,
     'bots.create',
