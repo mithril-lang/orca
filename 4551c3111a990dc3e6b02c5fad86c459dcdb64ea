@@ -1,0 +1,38 @@
+{
+  "changeId": "change-20261205-96caa412f9fd",
+  "repo": "/Volumes/Extreme SSD/worktrees/mithril-lang/orca/codex-session-write-scope",
+  "repoId": "mithril-fund",
+  "slotId": "slot-orca1693",
+  "leaseId": "lease-20261205-orca1693-reviewfix",
+  "laneId": "lane-b1e38cd404ed748e",
+  "item": "organizer:1693",
+  "dispatch": "ctx_1f722fa53f8b",
+  "linear": "MITHRIL-2973",
+  "paths": [
+    "src/main/codex/structured/launch/codex-structured-launch-resolution.ts",
+    "src/main/codex/structured/launch/codex-structured-write-scope-policy.ts",
+    "src/main/codex/structured/session-lifecycle/codex-structured-session-state.ts",
+    "src/main/codex/structured/turns/codex-structured-turn-permission.test.ts"
+  ],
+  "componentsTouched": [],
+  "gitleaksResult": "clean",
+  "generatedFileEdits": [],
+  "sizeBytes": 41372,
+  "gateVerdict": "allow",
+  "ruleId": "gate.allow",
+  "ruleReason": "the lease cone, secret scan, generated-file check, size cap and Item/Linear reference all pass",
+  "facts": {
+    "missingLease": false,
+    "outsideLeaseCone": false,
+    "gitleaksNotClean": false,
+    "generatedFileEdited": false,
+    "largerThanDenyLimit": false,
+    "missingItemAndLinear": false,
+    "largerThanWarnLimit": false
+  },
+  "verdict": "allow",
+  "findings": [],
+  "lane": "codex/item1693-session-write-scope",
+  "decidedAt": "2026-12-05T18:00:46.616Z",
+  "commitSha": "f9ec7c5a348fc22a9689b51eff95f1b57597e20f"
+}
