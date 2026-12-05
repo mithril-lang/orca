@@ -7,6 +7,7 @@ import type { AgentSessionRecordStore } from '../records/agent-session-record-st
 import type { StructuredAgentAdapterContext } from '../installation/structured-agent-runtime-registration-types'
 import { createNativeChatVisualsDelivery } from '../../../native-chat/conversation-files/native-chat-visuals-delivery'
 import type { StructuredAgentCommandSettings } from '../../../native-chat/agent-launch/structured-agent-command-resolution'
+import type { CodexSessionWriteScope } from '../../../bots/codex-session-write-scope'
 
 /** Where a launch's shared inputs come from. */
 export type StructuredAgentLaunchSources = {
@@ -28,10 +29,10 @@ export type StructuredAgentLaunchSources = {
   ) => Promise<string | null>
   refreshAfterMissingProgram?: (askedAt: number) => Promise<void>
   readOnlySession?: (sessionId: string) => ReadOnlySessionMode | null
-  resolveWritableRoots?: (
+  resolveCodexWriteScope?: (
     record: AgentSessionRecord,
     launchDirectory: string
-  ) => Promise<string[] | null>
+  ) => Promise<CodexSessionWriteScope | null>
   prepareLaunch?: (record: AgentSessionRecord, launchDirectory: string) => Promise<void>
   resolveToolServers?: (
     record: AgentSessionRecord,
@@ -61,8 +62,8 @@ export function structuredAgentLaunchSources(
       ? { resolveInstructions: deps.resolveSessionInstructions }
       : {}),
     ...(deps.readOnlySession ? { readOnlySession: deps.readOnlySession } : {}),
-    ...(deps.resolveSessionWritableRoots
-      ? { resolveWritableRoots: deps.resolveSessionWritableRoots }
+    ...(deps.resolveSessionCodexWriteScope
+      ? { resolveCodexWriteScope: deps.resolveSessionCodexWriteScope }
       : {}),
     ...(deps.resolveSessionToolServers
       ? { resolveToolServers: deps.resolveSessionToolServers }

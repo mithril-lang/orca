@@ -51,7 +51,7 @@ export type LaunchTestSources = {
   resolveInstructions?: StructuredAgentLaunchSources['resolveInstructions']
   refreshAfterMissingProgram?: (askedAt: number) => Promise<void>
   readOnlySession?: (sessionId: string) => ReadOnlySessionMode | null
-  resolveWritableRoots?: StructuredAgentLaunchSources['resolveWritableRoots']
+  resolveCodexWriteScope?: StructuredAgentLaunchSources['resolveCodexWriteScope']
   resolveToolServers?: StructuredAgentLaunchSources['resolveToolServers']
   prepareLaunch?: StructuredAgentLaunchSources['prepareLaunch']
   resolveLinkedSkills?: StructuredAgentLaunchSources['resolveLinkedSkills']
@@ -104,7 +104,7 @@ function launchSources(deps: LaunchTestSources): StructuredAgentLaunchSources {
       ? { refreshAfterMissingProgram: deps.refreshAfterMissingProgram }
       : {}),
     ...(deps.readOnlySession ? { readOnlySession: deps.readOnlySession } : {}),
-    ...(deps.resolveWritableRoots ? { resolveWritableRoots: deps.resolveWritableRoots } : {}),
+    ...(deps.resolveCodexWriteScope ? { resolveCodexWriteScope: deps.resolveCodexWriteScope } : {}),
     ...(deps.resolveToolServers ? { resolveToolServers: deps.resolveToolServers } : {}),
     ...(deps.prepareLaunch ? { prepareLaunch: deps.prepareLaunch } : {}),
     ...(deps.resolveLinkedSkills ? { resolveLinkedSkills: deps.resolveLinkedSkills } : {}),

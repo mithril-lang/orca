@@ -21,6 +21,7 @@ import {
   STRUCTURED_CHILD_ENV_TO_DELETE
 } from '../environment/structured-session-child-env'
 import { type LinkedSkills, NO_LINKED_SKILLS } from '../../../native-chat/native-chat-skill-roots'
+import type { CodexSessionWriteScope } from '../../../bots/codex-session-write-scope'
 
 export type { StructuredAgentLaunchSources } from './structured-agent-launch-sources'
 
@@ -50,7 +51,7 @@ export type StructuredAgentLaunchBasis = {
   refreshAfterMissingProgram?: (askedAt: number) => Promise<void>
   /** The permission mode the host decided this start runs with; absent asks. */
   permissionMode?: AgentChatPermissionChoice
-  writableRoots(): Promise<string[] | null>
+  writeScope(): Promise<CodexSessionWriteScope | null>
   /** The session may only read: the agent's part adds its own enforcement of this mode. */
   readOnly: ReadOnlySessionMode | null
   /** The run needs no tools (`toolFreeSession`): it gets no skills either, and a part that can't
@@ -212,10 +213,10 @@ async function composedPart<L>(
           }
         }
       : {}),
-    writableRoots: once(async () =>
+    writeScope: once(async () =>
       readOnly
         ? null
-        : ((await sources.resolveWritableRoots?.(record, await launchDirectory())) ?? null)
+        : ((await sources.resolveCodexWriteScope?.(record, await launchDirectory())) ?? null)
     ),
     // Ask, whatever the chat chose: the agent's part answers its asks from the read-only allow-list.
     ...(readOnly ? { permissionMode: 'ask' as const } : permissionMode ? { permissionMode } : {}),

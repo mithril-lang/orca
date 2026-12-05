@@ -71,10 +71,12 @@ type CodexProviderHandleLinkInput = {
   fence: number
   linkId?: string
   observedAt: number
+  forkedFromThreadId?: string
 } & (
   | { origin?: 'adopted'; resumed: boolean; supersedesThreadId?: never }
   /** Only a newly created thread can supersede an unsaved predecessor. */
   | { origin?: never; resumed: false; supersedesThreadId: string }
+  | { origin?: never; resumed: false; forkedFromThreadId?: never; supersedesThreadId?: never }
 )
 
 export function codexProviderHandleLink(
@@ -83,13 +85,21 @@ export function codexProviderHandleLink(
   return {
     linkId: input.linkId ?? `codex-${input.fence}-${input.threadId}`.slice(0, 128),
     handle: codexProviderHandle(input.threadId),
-    origin: input.origin ?? (input.resumed ? 'resumed' : 'created'),
+    origin:
+      input.origin ?? (input.forkedFromThreadId ? 'forked' : input.resumed ? 'resumed' : 'created'),
     mintedAtFence: input.fence,
     observedAt: input.observedAt,
     ...(input.supersedesThreadId
       ? {
           supersedesKey: agentSessionProviderHandleKey(
             codexProviderHandle(input.supersedesThreadId)
+          )
+        }
+      : {}),
+    ...(input.forkedFromThreadId
+      ? {
+          forkedFromKey: agentSessionProviderHandleKey(
+            codexProviderHandle(input.forkedFromThreadId)
           )
         }
       : {})

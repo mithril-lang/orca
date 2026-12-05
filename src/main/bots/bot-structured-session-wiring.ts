@@ -86,7 +86,7 @@ export function botStructuredSessionWiring(deps: {
     | 'prepareSessionLaunch'
     | 'turnContext'
     | 'readOnlySession'
-    | 'resolveSessionWritableRoots'
+    | 'resolveSessionCodexWriteScope'
     | 'quietTurnEnd'
     | 'isBotHome'
   >
@@ -235,13 +235,12 @@ export function botStructuredSessionWiring(deps: {
       const bot = botOfRecord(record)
       return bot ? syncLinkedSkills(bot) : NO_LINKED_SKILLS
     },
-    resolveSessionWritableRoots: async (record, launchDirectory) => {
+    resolveSessionCodexWriteScope: async (record, launchDirectory) => {
       const bot = botOfRecord(record)
       if (!bot || bot.agent !== 'codex') {
         return null
       }
-      const scope = await codexSessionWriteScope(bot, launchDirectory, record.sessionId)
-      return scope?.roots ?? null
+      return await codexSessionWriteScope(bot, launchDirectory, record.sessionId)
     },
     resolveSessionLinkedSkills: async (record) => {
       const bot = botOfRecord(record)

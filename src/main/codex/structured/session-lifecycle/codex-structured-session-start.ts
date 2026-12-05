@@ -299,7 +299,9 @@ export async function openCodexStructuredSession(
       threadId: opened.threadId,
       ...(opened.supersededThreadId
         ? { resumed: false, supersedesThreadId: opened.supersededThreadId }
-        : { resumed: launch.resumeThreadId !== null }),
+        : opened.forkedFromThreadId
+          ? { resumed: false, forkedFromThreadId: opened.forkedFromThreadId }
+          : { resumed: launch.resumeThreadId !== null }),
       fence: input.fence,
       linkId: deps.mintLinkId?.(),
       observedAt: deps.now?.() ?? Date.now()

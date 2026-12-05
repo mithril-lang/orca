@@ -32,6 +32,7 @@ import { agentSessionProviderHandleChainHead } from '../../../../shared/agent-se
 import { resolveCodexCommandAsync } from '../../../codex-cli/command'
 import { CODEX_STRUCTURED_AGENT } from './codex-structured-agent-definition'
 import type { StructuredAgentLaunchPartResolver } from '../../../runtime/agent-session/launch/structured-agent-launch-composition'
+import type { CodexSessionWriteScope } from '../../../bots/codex-session-write-scope'
 import type { CodexStructuredLaunch } from '../session-lifecycle/codex-structured-session-state'
 import { codexStructuredPermissionPolicy } from '../../../../shared/agent-launch/permissions/codex-permission-policy'
 import { codexArgsMcpServerNames, codexStructuredLaunchArgs } from './codex-structured-launch-args'
@@ -44,6 +45,7 @@ import {
   withNativeChatVisualsEnv
 } from '../../../native-chat/conversation-files/native-chat-visuals-delivery'
 import { linkedSkillsSection } from '../../../native-chat/native-chat-skill-roots'
+import { computeCodexTrustedHash } from '../../trust/identity/codex-trust-identity'
 import {
   nothingExchangedOn,
   type SavedProviderTurnReads
@@ -69,18 +71,51 @@ export type CodexStructuredLaunchPartDeps = {
 const CODEX_WRITABLE_ROOTS_KEY = 'sandbox_workspace_write.writable_roots'
 const CODEX_EXCLUDE_SLASH_TMP_KEY = 'sandbox_workspace_write.exclude_slash_tmp'
 const CODEX_EXCLUDE_TMPDIR_KEY = 'sandbox_workspace_write.exclude_tmpdir_env_var'
+const CODEX_WRITE_SCOPE_HOOK_KEY = '/<session-flags>/config.toml:pre_tool_use:0:0'
+const CODEX_WRITE_SCOPE_HOOK_TIMEOUT_SEC = 5
 
-/** A bot's WriteScope is complete: Codex's implicit temp roots would silently widen it. */
+/** A bot's WriteScope is complete: explicit roots, no implicit temp roots, and an audit hook. */
 export function codexWriteScopeThreadConfig(
   base: Record<string, unknown> | null,
-  writableRoots: readonly string[]
+  scope: CodexSessionWriteScope
 ): Record<string, unknown> {
+  const command = scope.hookCommand
+  const trustedHash = computeCodexTrustedHash({
+    sourcePath: '/<session-flags>/config.toml',
+    eventLabel: 'pre_tool_use',
+    groupIndex: 0,
+    handlerIndex: 0,
+    command,
+    timeoutSec: CODEX_WRITE_SCOPE_HOOK_TIMEOUT_SEC,
+    matcher: '.*'
+  })
   return {
     ...base,
-    [CODEX_WRITABLE_ROOTS_KEY]: [...writableRoots],
+    'features.hooks': true,
+    [CODEX_WRITABLE_ROOTS_KEY]: [...scope.roots],
     [CODEX_EXCLUDE_SLASH_TMP_KEY]: true,
-    [CODEX_EXCLUDE_TMPDIR_KEY]: true
+    [CODEX_EXCLUDE_TMPDIR_KEY]: true,
+    'hooks.PreToolUse': [
+      {
+        matcher: '.*',
+        hooks: [{ type: 'command', command, timeout: CODEX_WRITE_SCOPE_HOOK_TIMEOUT_SEC }]
+      }
+    ],
+    'hooks.state': {
+      [CODEX_WRITE_SCOPE_HOOK_KEY]: { enabled: true, trusted_hash: trustedHash }
+    }
   }
+}
+
+/** A loaded thread keeps its policy; fork a saved thread so Codex applies the new WriteScope. */
+export function codexWriteScopeThreadMode(
+  resumeThreadId: string | null,
+  writeScope: CodexSessionWriteScope | null
+): { resumeThreadId: string | null; forkIfLoaded: boolean } {
+  if (!writeScope || resumeThreadId === null) {
+    return { resumeThreadId, forkIfLoaded: false }
+  }
+  return { resumeThreadId, forkIfLoaded: true }
 }
 
 export type CodexStructuredInvocationDeps = Pick<
@@ -196,7 +231,8 @@ export function codexStructuredLaunchPart(
     const developerInstructions = await basis.instructions(
       linkedSkillsSection(linkedSkills.projects, [])
     )
-    const writableRoots = await basis.writableRoots()
+    const writeScope = await basis.writeScope()
+    const threadMode = codexWriteScopeThreadMode(resumeThreadId, writeScope)
     const codexHome = accountHome.path || environment?.CODEX_HOME || getSystemCodexHomePath()
     // Codex merges a same-named server from Orca into one of its own, so that one runs alone.
     // Its tools may take the daemon's front unless the run is kept on a shared server, which has
@@ -225,18 +261,18 @@ export function codexStructuredLaunchPart(
               codexBotToolsThreadConfig(tools, await readCodexStdioToolNames(codexHome))
           )
         : null
-    const threadConfig = writableRoots?.length
-      ? codexWriteScopeThreadConfig(baseThreadConfig, writableRoots)
+    const threadConfig = writeScope
+      ? codexWriteScopeThreadConfig(baseThreadConfig, writeScope)
       : baseThreadConfig
     // Codex saves a thread at its first turn; one that exchanged a turn lost its history, not nothing.
     // Turns written since this thread's creation fence ran on it, even before Codex echoed the send.
     const supersedeIfUnsaved =
-      resumeThreadId !== null &&
+      threadMode.resumeThreadId !== null &&
       head?.origin === 'created' &&
       (await nothingExchangedOn(
         deps.savedSession,
         record.sessionId,
-        resumeThreadId,
+        threadMode.resumeThreadId,
         head.mintedAtFence
       ))
     return {
@@ -250,7 +286,8 @@ export function codexStructuredLaunchPart(
         // Before the user's args: a later -c table replaces this one, so their hooks.state wins.
         args: [...prefixArgs, ...codexOrcaHooksOffArgs(codexHome), ...args, 'app-server'],
         codexHome: accountHome.path,
-        resumeThreadId,
+        resumeThreadId: threadMode.resumeThreadId,
+        ...(threadMode.forkIfLoaded ? { forkIfLoaded: true as const } : {}),
         ...(supersedeIfUnsaved ? { supersedeIfUnsaved } : {}),
         // Own settings leaves a new thread to config and a resumed thread to its saved policy.
         ...(basis.permissionMode === 'own'
@@ -258,11 +295,14 @@ export function codexStructuredLaunchPart(
           : { permissionPolicy: codexStructuredPermissionPolicy(basis.permissionMode ?? 'ask') }),
         ...(model ? { model } : {}),
         ...(developerInstructions ? { developerInstructions } : {}),
-        ...(writableRoots && writableRoots.length > 0
+        ...(writeScope
           ? {
               permissionPolicy: {
                 approvalPolicy: 'never' as const,
-                sandbox: 'workspace-write' as const
+                sandbox:
+                  writeScope.mode === 'enforce'
+                    ? ('workspace-write' as const)
+                    : ('danger-full-access' as const)
               }
             }
           : {}),

@@ -1,4 +1,5 @@
 import { realpath as realpathAsync } from 'node:fs/promises'
+import { homedir } from 'node:os'
 import { join, normalize, resolve } from 'node:path'
 import { runProcess } from '@orca/process-host'
 import type { Bot } from '../../shared/bot-types'
@@ -6,9 +7,16 @@ import type { Bot } from '../../shared/bot-types'
 export type CodexSessionWriteScope = {
   mode: 'observe' | 'enforce'
   roots: string[]
+  /** The bot-specific runtime hook that records every write attempt. */
+  hookCommand: string
 }
 
-const WRITE_CONTROL = join(process.env.HOME ?? '', '.orca/bots/organizer/scripts/write_control.mts')
+const WRITE_CONTROL = join(homedir(), '.orca/bots/organizer/scripts/write_control.mts')
+
+/** Codex runs command hooks through sh, so a JSON string is one exact argv entry. */
+function shellArg(value: string): string {
+  return `'${value.replaceAll("'", `'"'"'`)}'`
+}
 
 /** Codex rejects a symlinked writable root; use the target path the sandbox will compare. */
 async function canonicalRoot(root: string): Promise<string | null> {
@@ -64,7 +72,23 @@ export async function codexSessionWriteScope(
       ...(Array.isArray(privateTmpRoots) ? privateTmpRoots : [])
     ].flatMap((root) => (typeof root === 'string' && root.startsWith('/') ? [root] : []))
     const canonical = (await Promise.all(roots.map(canonicalRoot))).flatMap((root) => root ?? [])
-    return canonical.length ? { mode, roots: [...new Set(canonical)] } : null
+    return canonical.length
+      ? {
+          mode,
+          roots: [...new Set(canonical)],
+          hookCommand: [
+            process.execPath,
+            WRITE_CONTROL,
+            'hook',
+            '--agent',
+            'codex',
+            '--bot',
+            bot.name
+          ]
+            .map(shellArg)
+            .join(' ')
+        }
+      : null
   } catch {
     return null
   }
