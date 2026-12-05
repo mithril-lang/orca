@@ -7,7 +7,8 @@ import {
 const scope = {
   mode: 'enforce' as const,
   roots: ['/work/a', '/private/tmp/bot'],
-  hookCommand: "'/usr/bin/node' '/bot/scripts/write_control.mts' hook --agent codex --bot 'A Bot'"
+  hookCommand:
+    "ELECTRON_RUN_AS_NODE=1 '/usr/bin/node' '/bot/scripts/write_control.mts' hook --agent codex --bot 'A Bot'"
 }
 
 describe('codexWriteScopeThreadConfig', () => {
@@ -31,6 +32,10 @@ describe('codexWriteScopeThreadConfig', () => {
         }
       }
     })
+  })
+
+  it('keeps Electron in Node mode in the per-thread write hook', () => {
+    expect(scope.hookCommand).toMatch(/^ELECTRON_RUN_AS_NODE=1 /)
   })
 
   it('copies the roots so later caller mutation cannot widen the opened thread', () => {

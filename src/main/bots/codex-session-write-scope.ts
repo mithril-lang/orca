@@ -2,6 +2,7 @@ import { realpath as realpathAsync } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join, normalize, resolve } from 'node:path'
 import { runProcess } from '@orca/process-host'
+import type { ProcessResult, ProcessSpec } from '@orca/process-host/process-spec'
 import type { Bot } from '../../shared/bot-types'
 
 export type CodexSessionWriteScope = {
@@ -11,7 +12,16 @@ export type CodexSessionWriteScope = {
   hookCommand: string
 }
 
+type CodexSessionWriteScopeDeps = {
+  runProcess: (spec: ProcessSpec) => Promise<ProcessResult>
+}
+
 const WRITE_CONTROL = join(homedir(), '.orca/bots/organizer/scripts/write_control.mts')
+
+/** Orca's executable is Electron; this environment makes it run the Node entry point. */
+export function codexNodeShimEnvironment(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
+  return { ...env, ELECTRON_RUN_AS_NODE: '1' }
+}
 
 /** Codex runs command hooks through sh, so a JSON string is one exact argv entry. */
 function shellArg(value: string): string {
@@ -29,13 +39,14 @@ async function canonicalRoot(root: string): Promise<string | null> {
 
 /** The bot's WriteScope; absent or off leaves Codex's own permission policy unchanged. */
 export async function codexSessionWriteScope(
-  bot: Bot,
+  bot: Pick<Bot, 'name'>,
   workspace: string,
-  sessionId: string
+  sessionId: string,
+  deps: CodexSessionWriteScopeDeps = { runProcess }
 ): Promise<CodexSessionWriteScope | null> {
   let output: string
   try {
-    const result = await runProcess({
+    const result = await deps.runProcess({
       program: process.execPath,
       args: [
         WRITE_CONTROL,
@@ -48,6 +59,7 @@ export async function codexSessionWriteScope(
         workspace,
         '--json'
       ],
+      env: codexNodeShimEnvironment(process.env),
       timeoutMs: 5_000,
       maxOutputBytes: 64 * 1024
     })
@@ -76,7 +88,7 @@ export async function codexSessionWriteScope(
       ? {
           mode,
           roots: [...new Set(canonical)],
-          hookCommand: [
+          hookCommand: `ELECTRON_RUN_AS_NODE=1 ${[
             process.execPath,
             WRITE_CONTROL,
             'hook',
@@ -86,7 +98,7 @@ export async function codexSessionWriteScope(
             bot.name
           ]
             .map(shellArg)
-            .join(' ')
+            .join(' ')}`
         }
       : null
   } catch {

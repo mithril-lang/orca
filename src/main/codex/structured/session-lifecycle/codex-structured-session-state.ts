@@ -166,6 +166,8 @@ export type CodexSession = Pick<CodexBotLaunchOptions, 'readOnly'> & {
     acquiredMode: AgentChatPermissionChoice
     appliedMode?: AgentChatPermissionChoice
     acquiredSandbox?: CodexSandboxPolicy
+    /** Codex applies this per-thread policy to every turn while the WriteScope remains intact. */
+    writeScopeSandbox?: CodexSandboxPolicy
     launchSandboxIntact: boolean
     cwd: string
     visualsFolder?: string

@@ -62,18 +62,25 @@ export function codexTurnPermission(
   const state = session.permissions
   const { sandbox, ...approval } = codexStructuredPermissionPolicy(mode)
   const sandboxPolicy: CodexSandboxPolicy | undefined =
-    sandbox === 'read-only'
-      ? { type: 'readOnly' }
-      : sandbox === 'danger-full-access'
-        ? { type: 'dangerFullAccess' }
-        : state?.preparedAuto
+    state?.writeScopeSandbox && state.launchSandboxIntact
+      ? state.writeScopeSandbox
+      : sandbox === 'read-only'
+        ? { type: 'readOnly' }
+        : sandbox === 'danger-full-access'
+          ? { type: 'dangerFullAccess' }
+          : state?.preparedAuto
   if (mode === 'auto' && codexPermissionRequiresAcquisition(session, mode)) {
     throw new Error('Auto policy requires acquisition')
   }
   if (state && sandboxPolicy && mode !== state.acquiredMode) {
     state.launchSandboxIntact = false
   }
-  return { ...approval, ...(sandboxPolicy ? { sandboxPolicy } : {}) }
+  return {
+    ...(state?.writeScopeSandbox && state.launchSandboxIntact
+      ? { approvalPolicy: 'never' as const }
+      : approval),
+    ...(sandboxPolicy ? { sandboxPolicy } : {})
+  }
 }
 
 /** Preparation is frame-local; only the final host callback decides and synchronously writes. */

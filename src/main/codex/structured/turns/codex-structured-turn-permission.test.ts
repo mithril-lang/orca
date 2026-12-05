@@ -10,4 +10,37 @@ describe('codexTurnPermission', () => {
       sandboxPolicy: { type: 'dangerFullAccess' }
     })
   })
+
+  it('keeps a WriteScope root policy intact across a Full access turn choice', () => {
+    const connection = { request: async () => ({}) }
+    expect(
+      codexTurnPermission(
+        {
+          connection,
+          permissions: {
+            acquiredMode: 'full-access',
+            launchSandboxIntact: true,
+            cwd: '/workspace',
+            writeScopeSandbox: {
+              type: 'workspaceWrite',
+              writableRoots: ['/workspace'],
+              networkAccess: false,
+              excludeTmpdirEnvVar: true,
+              excludeSlashTmp: true
+            }
+          }
+        },
+        'full-access'
+      )
+    ).toEqual({
+      approvalPolicy: 'never',
+      sandboxPolicy: {
+        type: 'workspaceWrite',
+        writableRoots: ['/workspace'],
+        networkAccess: false,
+        excludeTmpdirEnvVar: true,
+        excludeSlashTmp: true
+      }
+    })
+  })
 })

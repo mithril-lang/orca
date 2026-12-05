@@ -40,6 +40,7 @@ import {
   reportedCodexThreadOptions
 } from '../catalog/codex-structured-service-tier'
 import { readCodexConfiguredLaunchDefaults } from '../launch/codex-configured-launch-defaults'
+import { codexWriteScopePermissionState } from '../launch/codex-structured-write-scope-policy'
 import {
   assertCodexConnectionOpen,
   codexSessionLifecycle,
@@ -227,13 +228,7 @@ export async function openCodexStructuredSession(
     ...codexSessionLifecycle(input.fence, generation),
     threadId: opened.threadId,
     historyMode: opened.historyMode,
-    permissions: {
-      acquiredMode: input.permissionMode ?? 'ask',
-      ...(opened.sandbox ? { acquiredSandbox: opened.sandbox } : {}),
-      launchSandboxIntact: true,
-      cwd: launch.cwd,
-      ...(launch.visuals ? { visualsFolder: launch.visuals.folder } : {})
-    },
+    permissions: codexWriteScopePermissionState(launch, input.permissionMode ?? 'ask', opened),
     // A kept turn still running is Stop's to interrupt, as when it started live.
     activeTurnIds: new Set(
       keptTurns.flatMap((turn) =>
