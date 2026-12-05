@@ -3,6 +3,7 @@ import { BranchSwitchCollisionError } from '../../../git/worktrees/checkout/bran
 import { CapacityRefusedError } from '../../orchestration/capacity/capacity-refused-error'
 import { BotItemError } from '../../../bots/bot-item-error'
 import { BotSessionRefusedError } from '../../../bots/bot-session-refused-error'
+import { BotChatArchiveRefusal } from '../../../bots/bot-chat-archive-refusal'
 import { AgentConversationRefusal } from '../../agent-conversations/agent-conversation-refusal'
 import { McpServersError } from '../../../mcp-servers/mcp-servers-error'
 import { SparsePresetValidationError } from '../../../../shared/worktree/creation/sparse-preset-failure'
@@ -190,7 +191,7 @@ export function mapRuntimeError(id: string, meta: RpcEnvelopeMeta, error: unknow
   if (error instanceof BotItemError || error instanceof CapacityRefusedError) {
     return errorResponse(id, meta, error.code, message, error.data)
   }
-  if (error instanceof AgentConversationRefusal) {
+  if (error instanceof AgentConversationRefusal || error instanceof BotChatArchiveRefusal) {
     // Each is refused before anything is sent, so a retry would not change the outcome.
     return errorResponse(id, meta, error.code, message, { effectsApplied: false })
   }
