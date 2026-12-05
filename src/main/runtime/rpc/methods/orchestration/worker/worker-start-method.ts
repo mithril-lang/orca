@@ -1,17 +1,12 @@
 import { stopHelperAfterStart } from './worker-stop'
 import { OrchestrationError } from '../../../../orchestration/orchestration-error'
 import type { z } from 'zod'
-import type { OrcaRuntimeService } from '../../../../orca-runtime'
 import type { RpcContext } from '../../../core'
 import { defineOrchestrationMethod } from '../access/orchestration-method-access'
 import { startFederatedWorker } from '../../../../orchestration/legacy-remote-home/federated-worker-start'
 import { startLocalWorker } from './start/local-worker-start'
 import type { WorkerFollowUp } from './follow-up/worker-follow-up-placement'
 import { withWorkerStartNext } from '../receipt-next'
-import {
-  decideWorkerStartMode,
-  readWorkerStartModeSettings
-} from '../structured-workers/orchestration-worker-start-mode'
 import { resolveOrchestrationCaller } from '../runs/run-scope'
 import {
   assertHelperStartScope,
@@ -30,21 +25,20 @@ import { ORCA_SESSION_ADDRESS_PREFIX } from '../../../../../../shared/agent-sess
 import { ORCHESTRATION_SESSION_CALLER_ERROR_CODES as SESSION_CODES } from '../../../../../../shared/orchestration/orchestration-session-caller-codes'
 import { resolveDispatchCreator } from '../runs/dispatch-creator'
 import { checkedWorkerOrigin } from '../../bots-items-worker-origin'
-import { admitLocalWorkerStart } from './start/admission/worker-start-capacity'
-import { capacityGateFor } from '../../../../orchestration/capacity/runtime-capacity-gate'
-import { admissionEnforcement } from '../../../../../../shared/orchestration/admission/admission-evidence'
-import {
-  AdmissionRefusedError,
-  mithrilOacAdmissionRunner,
-  ORCA_ADMISSION_BOT,
-  requireAdmission
-} from '../../../../../orchestration/admission/mithril-oac-admission'
+import { admitRuntimeWorkerStart } from './start/admission/worker-start-capacity'
+import { admitWorkerStartOntology } from './start/admission/worker-start-ontology-admission'
+import { decideStartMode, noteTerminalFallbackOnItem } from './start/worker-chat-lineage'
+import { withKeepOpenDefault } from './start/worker-keep-open-default'
+import { withRetryWorkerLaunchDefaults } from './start/worker-retry-launch-defaults'
+import type { WorkerStartInput } from './start/worker-start-input'
+import { withTerminalUsage } from './start/worker-start-terminal-usage'
+import { snapshotCoordinatorChatPermission } from './start/worker-chat-permission'
+import { prepareWorkerQuestionLink } from './start/worker-question-link'
 
 type WorkerStartContext = Pick<
   RpcContext,
   'runtime' | 'orchestrationMutation' | 'orchestrationCompatibilityEvidence' | 'orchestrationCaller'
-> &
-  Pick<RpcContext, 'admissionRunner'>
+>
 
 export const ORCHESTRATION_WORKER_START_METHODS = [
   defineOrchestrationMethod({
@@ -80,13 +74,18 @@ export async function startWorker(
   if (startParams.origin !== undefined && startParams.on) {
     throw new OrchestrationError(
       'invalid_argument',
-      'worker-start --item starts workers on this computer, where the item is. No effects were applied.',
+      "--item can't be combined with --on: worker-start --item starts workers on this computer, where the item is. No effects were applied.",
       { effectsApplied: false }
     )
   }
+  // A permission switch during preflight must not change the choice this start inherits.
+  const parentPermission =
+    startParams.on || startParams.terminal
+      ? undefined
+      : snapshotCoordinatorChatPermission(orchestrationCaller)
   const checked =
     startParams.origin !== undefined
-      ? await checkedWorkerOrigin(startParams.origin, ctx)
+      ? await checkedWorkerOrigin(startParams.origin, ctx, startFollowUp?.of)
       : undefined
   const prepared = await prepareWorkerStart(
     checked ? { ...startParams, origin: checked.origin } : startParams,
@@ -96,46 +95,13 @@ export async function startWorker(
   const { params, followUp, coordinator, bindRun, helperCreator, taskDeps, existingTask, withRun } =
     prepared
   const db = runtime.getOrchestrationDb()
-  const admissionPaths = await resolveWorkerAdmissionPaths(
-    runtime,
-    orchestrationCaller && 'workspaceId' in orchestrationCaller
-      ? orchestrationCaller.workspaceId
-      : undefined,
-    params
-  )
-  const runAdmission = ctx.admissionRunner ?? mithrilOacAdmissionRunner
-  const admission = await runAdmission(
-    {
-      bot: ORCA_ADMISSION_BOT,
-      actor: 'session',
-      paths: admissionPaths,
-      spawnsWorkers: true,
-      running: true,
-      ...(orchestrationCaller?.orcaSessionId
-        ? { actorSessionId: orchestrationCaller.orcaSessionId }
-        : {})
-    },
-    admissionEnforcement()
-  )
-  try {
-    requireAdmission(admission)
-  } catch (error) {
-    if (!(error instanceof AdmissionRefusedError)) {
-      throw error
-    }
-    throw new OrchestrationError('admission_refused', error.message, {
-      effectsApplied: false,
-      admission: error.evidence
-    })
-  }
-  const mode = decideWorkerStartMode({
-    params,
-    settings: readWorkerStartModeSettings(runtime)
-  })
+  await admitWorkerStartOntology(ctx, params)
+  const { linkedParams, withLink } = prepareWorkerQuestionLink(db, params, coordinator)
+  const { mode, chatLineage } = decideStartMode(runtime, db, params, orchestrationCaller, followUp)
   if (params.on) {
     // Remote workers are terminal-only; carry the mode receipt to explain structured-preference fallback.
     const receipt = await startFederatedWorker({
-      params,
+      params: linkedParams,
       runtime,
       db,
       bindRunId: () => bindRun().run.id,
@@ -145,13 +111,17 @@ export async function startWorker(
       callerSession: orchestrationCaller
     })
     await stopHelperAfterStart(runtime, receipt, orchestrationMutation)
-    return withRun(receipt && typeof receipt === 'object' ? { ...receipt, mode } : receipt)
+    const placed = receipt && typeof receipt === 'object' ? { ...receipt, mode } : receipt
+    return withLink(withRun(withKeepOpenDefault(runtime, params.worktree, placed)))
   }
   const start = async (queued: boolean, counted: () => void): Promise<unknown> => {
     // The queued receipt already answered this request ID; the later start is a new mutation.
     const mutation = queued ? undefined : orchestrationMutation
     const receipt = await startLocalWorker({
-      params: { ...params, timeoutMs: resolveWorkerStartReadinessTimeoutMs(params.timeoutMs) },
+      params: {
+        ...linkedParams,
+        timeoutMs: resolveWorkerStartReadinessTimeoutMs(params.timeoutMs)
+      },
       runtime,
       db,
       bindRun: () => bindRun().run,
@@ -161,71 +131,27 @@ export async function startWorker(
       existingTask,
       orchestrationMutation: mutation,
       mode,
+      parentPermission,
+      chatLineage,
       helperCreator,
       followUp,
       onDispatchCreated: counted
     })
     await stopHelperAfterStart(runtime, receipt, mutation)
-    const started = withRun(withWorkerStartNext(receipt))
+    const note = { itemUid: checked?.itemUid, chatLineage, terminal: params.terminal }
+    void noteTerminalFallbackOnItem(runtime, note, receipt).catch(warnItemNote)
+    const next = withKeepOpenDefault(runtime, params.worktree, withWorkerStartNext(receipt))
+    const started = withTerminalUsage(runtime, withLink(withRun(next)))
     return checked && started && typeof started === 'object'
       ? { ...started, linkedItem: checked.linkedItem }
       : started
   }
-  return admitLocalWorkerStart({
-    gate: capacityGateFor(runtime),
-    params,
-    existingTask,
-    // A follow-up continues work that already held a slot; it is never queued behind new work.
-    exempt: Boolean(followUp),
-    peerCaller: orchestrationCaller?.kind === 'peer',
-    start,
-    // worker-start receipts are written with the Dispatch; a queued start has none yet.
-    onQueued: () => {
-      if (orchestrationMutation) {
-        db.beginMutationReceipt(orchestrationMutation)
-      }
-    }
-  })
-}
-
-async function resolveWorkerAdmissionPaths(
-  runtime: OrcaRuntimeService,
-  coordinatorWorkspaceId: string | undefined,
-  params: z.infer<typeof WorkerStartParams>
-): Promise<string[]> {
-  const worktree = params.worktree
-  const selector =
-    worktree === 'current' || worktree === undefined
-      ? coordinatorWorkspaceId
-        ? `id:${coordinatorWorkspaceId}`
-        : undefined
-      : worktree === 'new-child'
-        ? coordinatorWorkspaceId
-          ? `id:${coordinatorWorkspaceId}`
-          : undefined
-        : worktree.startsWith('path:')
-          ? worktree
-          : worktree.startsWith('id:')
-            ? worktree
-            : undefined
-  if (selector?.startsWith('path:')) {
-    return [selector.slice('path:'.length)]
-  }
-  if (selector) {
-    return [(await runtime.showTerminalWorkspaceLaunchScope(selector)).path]
-  }
-  if (worktree === 'new-top-level' && params.repo) {
-    return [(await runtime.showRepo(params.repo)).path]
-  }
-  if (!worktree && params.repo) {
-    return [(await runtime.showRepo(params.repo)).path]
-  }
-  return []
+  return admitRuntimeWorkerStart(ctx, { params, existingTask, followUp: Boolean(followUp), start })
 }
 
 /** What every start checks and binds before it is placed, here or on a paired server. */
 export async function prepareWorkerStart(
-  params: z.infer<typeof WorkerStartParams>,
+  params: WorkerStartInput,
   {
     runtime,
     orchestrationCompatibilityEvidence,
@@ -357,23 +283,16 @@ export async function prepareWorkerStart(
         )
       }
     })
-    const spec = [
-      params.spec,
-      placement.delivery === 'started_fresh' ? placement.earlierWork : undefined
-    ]
+    const { delivery, worktreeId, reopen, retainedChat, earlierWork, ...launchPlacement } =
+      placement
+    const spec = [params.spec, delivery === 'started_fresh' ? earlierWork : undefined]
       .filter(Boolean)
       .join('\n\n')
-    params = {
-      ...params,
-      worktree: `id:${placement.worktreeId}`,
-      ...(placement.terminal ? { terminal: placement.terminal } : {}),
-      ...(placement.agent ? { agent: placement.agent } : {}),
-      ...(placement.model ? { model: placement.model } : {}),
-      ...(placement.effort ? { effort: placement.effort } : {}),
-      spec
-    }
-    followUp = { ...followUp, reopen: placement.reopen, earlierWork: placement.earlierWork }
+    params = { ...params, worktree: `id:${worktreeId}`, ...launchPlacement, spec }
+    followUp = { ...followUp, reopen, retainedChat, earlierWork }
     await assertWorkerStartTaskSpecWithinPromptBudget(spec)
+  } else {
+    params = withRetryWorkerLaunchDefaults(runtime, db, existingTask?.id, params)
   }
   return {
     params,
@@ -385,4 +304,8 @@ export async function prepareWorkerStart(
     existingTask,
     withRun
   }
+}
+
+function warnItemNote(error: unknown): void {
+  console.warn('[orchestration] item fallback note failed', error)
 }

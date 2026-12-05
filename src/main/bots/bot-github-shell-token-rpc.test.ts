@@ -51,7 +51,7 @@ function callShellToken(bots: Bot[], params: unknown, signedOut = false) {
               }
               const value = {
                 token: 'installation-token-not-printed',
-                expiresAt: new Date(Date.now() + 60_000).toISOString(),
+                expiresAt: '2999-01-01T00:00:00.000Z',
                 repository: 'mithril-lang/orca'
               }
               schema.parse(value)

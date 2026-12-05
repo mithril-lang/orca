@@ -3,6 +3,8 @@ import type { TaskRow } from '../../../../../../orchestration/db/orchestration-r
 import { OrchestrationError } from '../../../../../../orchestration/orchestration-error'
 import { internalDiskWorktreeHint } from '../../../../../../orchestration/capacity/internal-disk-worktree-hint'
 import type { CapacityRequest } from '../../../../../../../../shared/capacity/capacity-policy'
+import type { RpcContext } from '../../../../../core'
+import { capacityGateFor } from '../../../../../../orchestration/capacity/runtime-capacity-gate'
 
 type WorkerStartCapacityParams = {
   capacityClass?: 'normal' | 'build_test'
@@ -57,6 +59,30 @@ export async function admitLocalWorkerStart(input: {
   }
   input.onQueued()
   return result.queued
+}
+
+/** admitLocalWorkerStart on this host's gate. A follow-up continues work that already held a slot,
+ *  so it is never queued; a paired home expects a started receipt, so it is refused instead of queued;
+ *  a queued start opens its request's receipt now, since worker-start receipts are otherwise written
+ *  with the Dispatch. */
+export function admitRuntimeWorkerStart(
+  ctx: Pick<RpcContext, 'runtime' | 'orchestrationMutation' | 'orchestrationCaller'>,
+  input: Pick<Parameters<typeof admitLocalWorkerStart>[0], 'params' | 'existingTask' | 'start'> & {
+    followUp: boolean
+  }
+): Promise<unknown> {
+  const { runtime, orchestrationMutation: mutation } = ctx
+  return admitLocalWorkerStart({
+    ...input,
+    gate: capacityGateFor(runtime),
+    exempt: input.followUp,
+    peerCaller: ctx.orchestrationCaller?.kind === 'peer',
+    onQueued: () => {
+      if (mutation) {
+        runtime.getOrchestrationDb().beginMutationReceipt(mutation)
+      }
+    }
+  })
 }
 
 function workerLabel(params: WorkerStartCapacityParams, task?: TaskRow): string {
