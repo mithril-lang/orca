@@ -13,13 +13,16 @@ const writeScopeSandbox = {
   excludeSlashTmp: true
 }
 
-function writeScopePermissions(acquiredMode: 'ask' | 'auto' | 'full-access') {
+function writeScopePermissions(
+  acquiredMode: 'ask' | 'auto' | 'full-access',
+  writeScopeMode: 'observe' | 'enforce' = 'enforce'
+) {
   return {
     acquiredMode,
     appliedMode: acquiredMode,
     launchSandboxIntact: true,
     cwd: '/workspace',
-    writeScopeMode: 'enforce' as const,
+    writeScopeMode,
     writeScopeSandbox
   }
 }
@@ -85,9 +88,19 @@ describe('codexTurnPermission', () => {
       approvalPolicy: 'never',
       sandboxPolicy: writeScopeSandbox
     })
-    expect(codexRunningPermissionMode(new Map([['session', { permissions }]]))('session')).toBe(
-      'full-access'
-    )
+    expect(
+      codexRunningPermissionMode(
+        new Map([
+          [
+            'session',
+            { permissions } as Parameters<typeof codexRunningPermissionMode>[0] extends
+              ReadonlyMap<string, infer Session>
+              ? Session
+              : never
+          ]
+        ])
+      )('session')
+    ).toBe('full-access')
     expect(permissions.launchSandboxIntact).toBe(true)
 
     const backToEnforce = transition(permissions, 'auto')
@@ -99,8 +112,7 @@ describe('codexTurnPermission', () => {
   })
 
   it('keeps an observe WriteScope audit hook through Full access and back', () => {
-    const permissions = writeScopePermissions('full-access')
-    permissions.writeScopeMode = 'observe'
+    const permissions = writeScopePermissions('full-access', 'observe')
     permissions.writeScopeSandbox = undefined as never
 
     const ask = transition(permissions, 'ask')
