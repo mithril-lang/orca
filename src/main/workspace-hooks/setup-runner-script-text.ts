@@ -107,7 +107,7 @@ export function buildPosixRunnerScript(
               `expected_root=$(cd -P -- ${quotePosixShellUnlessPlainNoAt(worktreePath)} && pwd -P)`,
               'actual_root=$(git rev-parse --show-toplevel) || exit 1',
               'actual_root=$(cd -P -- "$actual_root" && pwd -P) || exit 1',
-              'if [[ "$actual_root" != "$expected_root" ]]; then',
+              'if [[ ! "$actual_root" -ef "$expected_root" ]]; then',
               '  printf \'Orca setup: git toplevel %s does not match worktree root %s.\\n\' "$actual_root" "$expected_root" >&2',
               '  exit 1',
               'fi'

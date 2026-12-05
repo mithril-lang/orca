@@ -3,6 +3,7 @@ import { dirname } from 'node:path'
 import { shouldWaitForSetupBeforeAgentStartup } from '../../shared/agent-launch/startup/setup-agent-startup-policy'
 import {
   nativeWindowsPathToPosixShellPath,
+  resolvePosixRunnerWorktreePath,
   type SetupRunnerShell
 } from '../../shared/agent-launch/startup/setup-runner-command'
 import { scriptDeclaresPosixShell } from '../../shared/workspace-setup/setup-script-shebang'
@@ -136,9 +137,13 @@ async function createWorktreeRunnerScript(args: {
       'utf-8'
     )
   } else {
+    const runnerWorktreePath = resolvePosixRunnerWorktreePath(worktreePath, {
+      wslWorktree,
+      nativeWindowsWorktree
+    })
     await writeFile(
       runnerFsPath,
-      buildPosixRunnerScript(script, worktreePath, !isFolderRepo(repo)),
+      buildPosixRunnerScript(script, runnerWorktreePath, !isFolderRepo(repo)),
       'utf-8'
     )
     if (!nativeWindowsWorktree) {

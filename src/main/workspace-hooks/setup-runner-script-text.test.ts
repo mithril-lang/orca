@@ -39,4 +39,30 @@ describe('buildPosixRunnerScript', () => {
       expect(() => readFileSync(marker, 'utf8')).toThrow()
     }
   )
+
+  it.skipIf(process.platform === 'win32')(
+    'accepts a symlink spelling of the same Git worktree root',
+    () => {
+      const root = mkdtempSync(join(tmpdir(), 'orca-setup-runner-'))
+      roots.push(root)
+      const linkedRoot = join(root, 'linked-worktree')
+      const { status } = spawnSync('ln', ['-s', root, linkedRoot], { encoding: 'utf8' })
+      if (status !== 0) {
+        return
+      }
+      const fakeGit = join(root, 'git')
+      writeFileSync(fakeGit, `#!/bin/sh\nprintf '%s\\n' ${JSON.stringify(root)}\n`)
+      execFileSync('chmod', ['755', fakeGit])
+      const runner = join(root, 'setup-runner.sh')
+      writeFileSync(runner, buildPosixRunnerScript('# setup is valid', linkedRoot))
+
+      const result = spawnSync('bash', [runner], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...process.env, PATH: `${root}:${process.env.PATH ?? ''}` }
+      })
+
+      expect(result.status).toBe(0)
+    }
+  )
 })
