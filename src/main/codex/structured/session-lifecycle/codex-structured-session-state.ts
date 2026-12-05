@@ -40,6 +40,10 @@ export type CodexStructuredLaunch = CodexBotLaunchOptions & {
   cwd: string
   codexHome: string | null
   resumeThreadId: string | null
+  /** A scoped WriteScope must apply to a saved conversation: fork, never mutate the old thread. */
+  forkIfLoaded?: boolean
+  /** The bot's actual WriteScope mode; absent leaves the selected Codex permission policy alone. */
+  writeScopeMode?: 'observe' | 'enforce'
   /** Replace an unsaved thread created by this session; never supersede a proven resume. */
   supersedeIfUnsaved?: boolean
   permissionPolicy?: CodexStructuredPermissionPolicy
@@ -164,6 +168,10 @@ export type CodexSession = Pick<CodexBotLaunchOptions, 'readOnly'> & {
     acquiredMode: AgentChatPermissionChoice
     appliedMode?: AgentChatPermissionChoice
     acquiredSandbox?: CodexSandboxPolicy
+    /** Codex applies this per-thread policy to every turn while the WriteScope remains intact. */
+    writeScopeSandbox?: CodexSandboxPolicy
+    /** Observe keeps its audit hook with Full access; enforce also applies scoped OS roots. */
+    writeScopeMode?: 'observe' | 'enforce'
     launchSandboxIntact: boolean
     cwd: string
     visualsFolder?: string
