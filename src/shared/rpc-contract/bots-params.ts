@@ -1,3 +1,4 @@
+import type { BotHostOnlyFields } from '../bots/bot-host-only-fields'
 import { botTidyUp, patchTidyUp } from '../bots/bot-tidy-up'
 import * as z from 'zod'
 import { lazyZodSchema } from '../schema/lazy-zod-schema'
@@ -115,6 +116,19 @@ export const BotChatOpen = lazyZodSchema(() =>
   })
 )
 
+/** One of a bot's individual chats, by the id `bots.chats` lists it under; `bot` is a name or id,
+ *  else the calling chat's bot. `probe`: only answer that this host archives chats. */
+export const BotChatArchive = lazyZodSchema(() =>
+  z.object({
+    bot: OptionalString,
+    chatId: requiredString('Missing chat id'),
+    callerSessionId: OptionalString,
+    probe: OptionalBoolean
+  })
+)
+
+export const BotChatRestore = lazyZodSchema(() => BotChatArchive.omit({ probe: true }))
+
 /** Every bot with what it is for; run from a bot's chat, that bot is marked as itself. */
 /** `allComputers`: the paired servers' bots too, after this host's own; `withoutChats`: no Chats
  *  line, so no bot's chats are read. */
@@ -146,7 +160,7 @@ export type BotUpdateParams = z.infer<typeof BotUpdate>
  *  or the host MCP list, which only bots.tools.setHostMcpServers sets. */
 export type BotHostUpdates = BotUpdateParams['updates'] &
   Pick<Bot, 'google' | 'googleAccounts' | 'hostMcpServers'> &
-  Pick<Bot, 'acceptedOffers' | 'handedPairedWorkspaces' | 'itemsSeen'> & {
+  BotHostOnlyFields & {
     /** Host-only: a wait of this bot's was cancelled. */
     cancelledWait?: BotCancelledWait
   }
