@@ -1,5 +1,5 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -20,6 +20,7 @@ describe('buildPosixRunnerScript', () => {
       const root = mkdtempSync(join(tmpdir(), 'orca-setup-runner-'))
       roots.push(root)
       const otherRoot = join(root, 'other-worktree')
+      mkdirSync(otherRoot)
       const marker = join(root, 'setup-ran')
       const fakeGit = join(root, 'git')
       writeFileSync(fakeGit, `#!/bin/sh\nprintf '%s\\n' ${JSON.stringify(otherRoot)}\n`)
@@ -28,13 +29,13 @@ describe('buildPosixRunnerScript', () => {
       writeFileSync(runner, buildPosixRunnerScript(`printf ran > ${JSON.stringify(marker)}`, root))
 
       const result = spawnSync('bash', [runner], {
-        cwd: realpathSync(root),
+        cwd: root,
         encoding: 'utf8',
         env: { ...process.env, PATH: `${root}:${process.env.PATH ?? ''}` }
       })
 
       expect(result.status).toBe(1)
-      expect(result.stderr).toContain('expected worktree root')
+      expect(result.stderr).toContain('does not match worktree root')
       expect(() => readFileSync(marker, 'utf8')).toThrow()
     }
   )
