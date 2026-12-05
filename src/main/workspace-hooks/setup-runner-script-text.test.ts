@@ -1,5 +1,13 @@
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  rmSync,
+  writeFileSync
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -41,28 +49,34 @@ describe('buildPosixRunnerScript', () => {
   )
 
   it.skipIf(process.platform === 'win32')(
-    'accepts a symlink spelling of the same Git worktree root',
+    'accepts a case-variant spelling of the same Git worktree root',
     () => {
-      const root = mkdtempSync(join(tmpdir(), 'orca-setup-runner-'))
+      const root = mkdtempSync(join('/tmp', 'orca-setup-runner-'))
       roots.push(root)
-      const linkedRoot = join(root, 'linked-worktree')
-      const { status } = spawnSync('ln', ['-s', root, linkedRoot], { encoding: 'utf8' })
-      if (status !== 0) {
+      const canonicalRoot = realpathSync(root)
+      const caseVariantRoot = canonicalRoot.replace(/^\/private\//, '/Private/')
+      if (caseVariantRoot === canonicalRoot || !existsSync(caseVariantRoot)) {
         return
       }
       const fakeGit = join(root, 'git')
-      writeFileSync(fakeGit, `#!/bin/sh\nprintf '%s\\n' ${JSON.stringify(root)}\n`)
+      writeFileSync(fakeGit, `#!/bin/sh\nprintf '%s\\n' ${JSON.stringify(canonicalRoot)}\n`)
       execFileSync('chmod', ['755', fakeGit])
       const runner = join(root, 'setup-runner.sh')
-      writeFileSync(runner, buildPosixRunnerScript('# setup is valid', linkedRoot))
+      writeFileSync(runner, buildPosixRunnerScript('# setup is valid', caseVariantRoot))
 
       const result = spawnSync('bash', [runner], {
         cwd: root,
         encoding: 'utf8',
         env: { ...process.env, PATH: `${root}:${process.env.PATH ?? ''}` }
       })
+      const exactStringComparison = spawnSync(
+        'bash',
+        ['-c', '[[ "$1" == "$2" ]]', 'bash', caseVariantRoot, canonicalRoot],
+        { encoding: 'utf8' }
+      )
 
       expect(result.status).toBe(0)
+      expect(exactStringComparison.status).toBe(1)
     }
   )
 })
