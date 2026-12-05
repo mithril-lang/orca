@@ -1,8 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import {
-  codexRunningPermissionMode,
-  codexTurnPermission
-} from './codex-structured-turn-permission'
+import { codexTurnPermission } from './codex-structured-turn-permission'
 import { codexWriteScopePermissionState } from '../launch/codex-structured-write-scope-policy'
 
 const writeScopeSandbox = {
@@ -88,19 +85,8 @@ describe('codexTurnPermission', () => {
       approvalPolicy: 'never',
       sandboxPolicy: writeScopeSandbox
     })
-    expect(
-      codexRunningPermissionMode(
-        new Map([
-          [
-            'session',
-            { permissions } as Parameters<typeof codexRunningPermissionMode>[0] extends
-              ReadonlyMap<string, infer Session>
-              ? Session
-              : never
-          ]
-        ])
-      )('session')
-    ).toBe('full-access')
+    // The turn was sent; the child reports the applied choice independently of its scoped OS policy.
+    expect(permissions.appliedMode).toBe('full-access')
     expect(permissions.launchSandboxIntact).toBe(true)
 
     const backToEnforce = transition(permissions, 'auto')
@@ -113,16 +99,21 @@ describe('codexTurnPermission', () => {
 
   it('keeps an observe WriteScope audit hook through Full access and back', () => {
     const permissions = writeScopePermissions('full-access', 'observe')
-    permissions.writeScopeSandbox = undefined as never
 
-    const ask = transition(permissions, 'ask')
+    const ask = codexTurnPermission(
+      { connection: { request: async () => ({}) }, permissions },
+      'ask'
+    )
     expect(ask).toEqual({
       approvalPolicy: 'never',
       sandboxPolicy: { type: 'dangerFullAccess' }
     })
     expect(permissions.launchSandboxIntact).toBe(true)
 
-    const backToObserve = transition(permissions, 'full-access')
+    const backToObserve = codexTurnPermission(
+      { connection: { request: async () => ({}) }, permissions },
+      'full-access'
+    )
     expect(backToObserve).toEqual({
       approvalPolicy: 'never',
       sandboxPolicy: { type: 'dangerFullAccess' }

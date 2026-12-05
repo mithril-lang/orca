@@ -66,11 +66,11 @@ export function codexTurnPermission(
       ? { type: 'dangerFullAccess' }
       : state?.writeScopeSandbox
         ? state.writeScopeSandbox
-      : sandbox === 'read-only'
-        ? { type: 'readOnly' }
-        : sandbox === 'danger-full-access'
-          ? { type: 'dangerFullAccess' }
-          : state?.preparedAuto
+        : sandbox === 'read-only'
+          ? { type: 'readOnly' }
+          : sandbox === 'danger-full-access'
+            ? { type: 'dangerFullAccess' }
+            : state?.preparedAuto
   if (mode === 'auto' && codexPermissionRequiresAcquisition(session, mode)) {
     throw new Error('Auto policy requires acquisition')
   }
@@ -84,9 +84,7 @@ export function codexTurnPermission(
     state.launchSandboxIntact = false
   }
   return {
-    ...(state?.writeScopeMode
-      ? { approvalPolicy: 'never' as const }
-      : approval),
+    ...(state?.writeScopeMode ? { approvalPolicy: 'never' as const } : approval),
     ...(sandboxPolicy ? { sandboxPolicy } : {})
   }
 }
