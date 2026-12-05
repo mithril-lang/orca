@@ -36,5 +36,9 @@
   "findings": [],
   "lane": "codex/item1693-session-write-scope",
   "decidedAt": "2026-12-05T17:42:13.789Z",
-  "commitSha": "35e3e140c87de7fdb59fd977dc0bd61336cd6707"
+  "commitSha": "35e3e140c87de7fdb59fd977dc0bd61336cd6707",
+  "publishVerdict": "allow",
+  "remote": "origin",
+  "readBack": "35e3e140c87de7fdb59fd977dc0bd61336cd6707",
+  "publishedAt": "2026-12-05T17:42:22.535Z"
 }
