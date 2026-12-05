@@ -40,4 +40,4 @@ jobs:
           bun-version-file: config/.bun-version
           no-cache: true
       - name: Verify SQLite ordering, legacy readers, and host routing
-        run: pnpm test src/main/native-chat/transcript-history/opencode/transcript-zcode.test.ts src/main/native-chat/transcript-history/opencode/transcript-opencode-sqlite-query.test.ts src/main/ai-vault/scanners/zcode/session-scanner-zcode.test.ts src/main/ai-vault/scanners/opencode/reader-transport/opencode-wsl-runtime-preparation.test.ts src/shared/native-chat/transcript/native-chat-transcript-projection.test.ts
+        run: pnpm test src/main/ai-vault/scanners/opencode/sqlite/session-scanner-opencode-sqlite-list.test.ts src/main/native-chat/transcript-history/opencode/transcript-opencode-sqlite-query.test.ts src/main/ai-vault/scanners/opencode/session-scanner-opencode-sources.test.ts src/main/ai-vault/deletion/opencode-session-delete.test.ts
